@@ -41,8 +41,14 @@ def ask(prompt, timeout=30):
             headers={"Content-Type": "application/json", "x-goog-api-key": key})
         with urllib.request.urlopen(req, timeout=timeout) as res:
             data = json.load(res)
+        cand = data["candidates"][0]
+        # 답이 여러 조각으로 나뉘어 올 수 있어 모두 잇는다. 생각 과정(thought)은 뺀다.
+        text = "".join(p.get("text", "") for p in cand["content"]["parts"] if not p.get("thought"))
+        if cand.get("finishReason") != "STOP" or not text.strip():
+            last_error = f"답이 끝까지 오지 않음 ({cand.get('finishReason')})"
+            return None
         last_error = None
-        return data["candidates"][0]["content"]["parts"][0]["text"]
+        return text
     except urllib.error.HTTPError as e:
         last_error = f"HTTP {e.code}"
         try:

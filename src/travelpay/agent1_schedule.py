@@ -1,6 +1,7 @@
 """① 일정 분석: 여행 계획을 지출 항목과 현금 필요 여부로 정리한다.
 
 LLM은 '현금이 꼭 필요한 항목인지'만 판단한다. 금액은 LLM에 보내지 않는다.
+다만 이 판단이 배분안을 바꾸므로, 규칙과 다르면 사용자에게 확인을 요청한다.
 """
 import json
 import math
@@ -54,17 +55,22 @@ def run(user, fees, rates):
     if sum(amounts) == 0:
         raise InputError("예상 지출 합계가 0원입니다.")
     names = [str(e.get("name", "")) for e in expenses]
-    flags = classify_by_llm(names)
-    how = "LLM" if flags else "규칙"
-    flags = flags or classify_by_rule(names)
+    marked = [isinstance(e.get("cash_only"), bool) for e in expenses]
+    # 사용자가 모두 표시했으면 AI를 부르지 않는다.
+    flags = None if all(marked) else classify_by_llm(names)
+    how = "사용자 표시" if all(marked) else "LLM" if flags else "규칙"
+    rule = classify_by_rule(names)
+    flags = flags or rule
+    unsure = [not m and f != r for m, f, r in zip(marked, flags, rule)]
     # 사용자가 직접 표시한 값이 항상 우선한다.
-    flags = [e["cash_only"] if isinstance(e.get("cash_only"), bool) else f for e, f in zip(expenses, flags)]
+    flags = [e["cash_only"] if m else f for e, m, f in zip(expenses, marked, flags)]
 
     discount = _number(user.get("cash_discount", 0), "환율 우대율")
     if discount > 1:
         raise InputError("환율 우대율은 0~1 사이여야 합니다.")
     base = rates[cur].base
-    items = [{"name": n, "local": a / base, "cash_only": f} for n, a, f in zip(names, amounts, flags)]
+    items = [{"name": n, "local": a / base, "cash_only": f, "unsure": u}
+             for n, a, f, u in zip(names, amounts, flags, unsure)]
     fee = user.get("atm_operator_fee_local")
     trip = Trip(
         currency=cur, days=user.get("days", 1), methods=methods,

@@ -183,6 +183,41 @@ def test_llm_text_with_unsupported_claim_is_thrown_away(monkeypatch, said):
     assert agent6_writer.run(r["plan"], r["cost"], r["trip"], FEES)[1] == "규칙으로 작성한 설명"
 
 
+def test_disagreement_asks_the_user_and_user_mark_settles_it(monkeypatch):
+    """2026-11-29 실제 호출에서 AI가 '식비'를 현금 전용으로 봐서 비용이 달라진 적이 있다."""
+    monkeypatch.setattr(agent1_schedule, "classify_by_llm", lambda names: [True])
+    r = pipeline.run(user(expenses=[{"name": "식비", "amount_krw": 100000}]), today=TODAY)
+    assert [i.code for i in r["issues"]] == ["CONFIRM_CASH"]
+    r = pipeline.run(user(expenses=[{"name": "식비", "amount_krw": 100000, "cash_only": False}]), today=TODAY)
+    assert r["issues"] == [] and r["trip"].cash_need == 0
+
+
+def test_text_with_odd_character_is_thrown_away():
+    base = "토스뱅크 1,000원"
+    assert [i.code for i in agent5_verifier.check_text("토ส뱅크 1,000원", base)] == ["ODD_CHARACTER"]
+    assert agent5_verifier.check_text(base, base) == []
+
+
+def test_cut_off_text_is_thrown_away(monkeypatch):
+    """2026-11-29 실제 호출에서 '트래'로 끊긴 글이 통과한 적이 있다."""
+    r = pipeline.run(user(), today=TODAY)
+    monkeypatch.setattr(llm, "ask", lambda *a, **k: "트래")
+    assert agent6_writer.run(r["plan"], r["cost"], r["trip"], FEES)[1] == "규칙으로 작성한 설명"
+
+
+@pytest.mark.parametrize("finish,expected", [("STOP", "트래블월렛"), ("MAX_TOKENS", None)])
+def test_answer_pieces_are_joined_and_unfinished_answer_is_dropped(monkeypatch, finish, expected):
+    import io
+    import json
+    monkeypatch.undo()
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("GEMINI_MODEL", "test-model")
+    body = {"candidates": [{"finishReason": finish, "content": {"parts": [
+        {"text": "생각", "thought": True}, {"text": "트래"}, {"text": "블월렛"}]}}]}
+    monkeypatch.setattr(llm.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(body).encode()))
+    assert llm.ask("안녕") == expected
+
+
 def test_no_key_means_no_call(monkeypatch):
     monkeypatch.undo()
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)

@@ -17,7 +17,7 @@ def run(user, today=None, fees=None, fx=None):
     trip, how = agent1_schedule.run(user, fees, rates)
     log.append(f"① 일정 분석({how}): 카드 {trip.card_need:,.2f}, 현금 {trip.cash_need:,.2f} {trip.currency}")
 
-    issues = agent5_verifier.check_data(trip, fees, fx_info, today)
+    issues = agent5_verifier.check_data(trip, fees, fx_info, today) + agent5_verifier.check_classification(trip)
     result = {"status": "실패", "trip": trip, "fx": fx_info, "log": log, "issues": issues}
     if any(i.level == "error" for i in issues):
         log.append("⑤ 검증: 데이터 오류로 중단")

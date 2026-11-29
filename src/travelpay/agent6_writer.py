@@ -36,21 +36,30 @@ def todo(plan, trip, fees):
 
 def explain(plan, cost, trip, fees):
     cur = trip.currency
-    parts = [f"{fees[m]['name']} 결제 {local(a, cur)}" for m, a in plan.pay.items()]
-    parts += [f"{fees[m]['name']} 현지 인출 {local(a, cur)}" for m, a in plan.atm.items()]
+    parts = []
     if plan.exchange:
-        parts.append(f"현금 환전 {local(plan.exchange, cur)}")
+        parts.append(f"출국 전 현금 환전 {local(plan.exchange, cur)}")
+    parts += [f"여행 중 {fees[m]['name']} 결제 {local(a, cur)}" for m, a in plan.pay.items()]
+    parts += [f"여행 중 {fees[m]['name']} ATM 인출 {local(a, cur)}" for m, a in plan.atm.items()]
     text = ", ".join(parts) + f". 매매기준율보다 더 드는 비용은 {cost.total:,.0f}원입니다."
     if plan.buffer:
-        text += f" 예비비 {local(plan.buffer, cur)}의 보관 수단: {fees[plan.buffer_method]['name']}."
+        name, amount = fees[plan.buffer_method]["name"], local(plan.buffer, cur)
+        text += {"credit": f" 예비비 {amount}: 미리 바꾸지 않고, 모자랄 때만 {name} 사용.",
+                 "prepaid": f" 예비비 {amount}: 출국 전 {name}에 추가 충전.",
+                 "cash": f" 예비비 {amount}: 출국 전 현금으로 추가 환전."}[fees[plan.buffer_method]["type"]]
     return text
+
+
+def prompt(base):
+    return ("아래 사실만 써서 초보 여행자에게 2~3문장으로 설명하세요. 앞으로 할 계획으로 쓰고, "
+            "'출국 전'과 '여행 중'을 바꾸지 말고, 숫자는 빠짐없이 그대로 쓰되 새 숫자를 만들지 말고, "
+            f"새 카드 가입을 권하지 마세요.\n{base}")
 
 
 def run(plan, cost, trip, fees):
     """(설명, 작성 방식, 할 일 목록)"""
     base = explain(plan, cost, trip, fees)
-    ai = llm.ask("아래 사실만 써서 초보 여행자에게 2~3문장으로 설명하세요. 새 숫자를 만들지 말고, "
-                 f"새 카드 가입을 권하지 마세요.\n{base}")
+    ai = llm.ask(prompt(base))
     if ai and not check_text(ai, base):
         return ai.strip(), "AI가 작성한 설명", todo(plan, trip, fees)
     return base, "규칙으로 작성한 설명", todo(plan, trip, fees)

@@ -78,6 +78,13 @@ def check_data(trip, fees, fx_info, today):
     return issues
 
 
+def check_classification(trip):
+    """AI와 규칙이 현금 필요 여부를 다르게 봤고 사용자가 정하지 않은 항목은 확인을 요청한다."""
+    return [Issue("warning", "CONFIRM_CASH", f"'{i['name']}'에 현금이 꼭 필요한지 확인해 주세요 "
+                  f"(AI 판단: {'필요' if i['cash_only'] else '불필요'}). 답에 따라 비용이 달라집니다.")
+            for i in trip.items if i["unsure"]]
+
+
 def check_plan(plan, cost, trip, fees, rates):
     issues = []
 
@@ -122,6 +129,12 @@ def check_text(text, allowed_text):
     extra = numbers_in(text) - numbers_in(allowed_text)
     if extra:
         issues.append(Issue("error", "INVENTED_NUMBER", f"계산 결과에 없는 숫자: {sorted(extra)}"))
+    missing = numbers_in(allowed_text) - numbers_in(text)
+    if missing:
+        issues.append(Issue("error", "MISSING_NUMBER", f"빠진 숫자: {sorted(missing)}"))
+    odd = sorted(set(re.findall(r"[^ -~\s가-힣·~–—‘’“”…]", text)))
+    if odd:
+        issues.append(Issue("error", "ODD_CHARACTER", f"이상한 글자: {odd}"))
     claims = [w for w in RISKY_WORDS if w in text and w not in allowed_text]
     if claims:
         issues.append(Issue("error", "UNSUPPORTED_CLAIM", f"근거 없는 표현: {claims}"))
