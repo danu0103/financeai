@@ -1,0 +1,13 @@
+{
+  "_설명": "하나은행 고시환율. 현재 비용 계산의 기준. JPY는 100엔당 고시값이라 unit=100",
+  "bank": "하나은행",
+  "base_date": "2026-11-27",
+  "announced_at": "2026-11-29 12:36:35 (1445회차)",
+  "checked_at": "2026-11-29",
+  "source_url": "https://www.kebhana.com/cms/rate/index.do?contentUrl=/cms/rate/wpfxd651_01i.do",
+  "rates": {
+    "USD": {"unit": 1, "base": 1338.50, "tts": 1351.60, "ttb": 1325.40, "cash_buy": 1361.92, "cash_sell": 1315.08},
+    "JPY": {"unit": 100, "base": 838.87, "tts": 847.09, "ttb": 830.65, "cash_buy": 853.55, "cash_sell": 824.19},
+    "EUR": {"unit": 1, "base": 1463.65, "tts": 1478.28, "ttb": 1449.02, "cash_buy": 1492.77, "cash_sell": 1434.53}
+  }
+}

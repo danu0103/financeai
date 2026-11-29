@@ -1,0 +1,50 @@
+{
+  "_설명": "결제수단별 수수료. 최종기획안 2장에서 확인한 값만 사용. 확인하지 못한 환급 요율은 unknown으로 표시하고 0으로 보지 않는다. atm.free_usd가 null이면 '금액 한도 없이 면제'라는 뜻이다(미확인이 아님).",
+  "methods": {
+    "credit_kb_master": {
+      "name": "KB국민 신용카드 (마스터)", "type": "credit",
+      "brand_fee": 0.010, "service_fee": 0.0025,
+      "checked_at": "2026-10-29",
+      "sources": ["https://m.kbcard.com/SVC/DVIEW/MSDMCXHIASVCD0025?selectedTap=2"],
+      "notes": "청구금액 = 미화금액 x 전신환매도율 + 국제브랜드 수수료 + 해외서비스 수수료"
+    },
+    "cash": {
+      "name": "현금 환전", "type": "cash",
+      "checked_at": "2026-11-29",
+      "sources": ["https://www.kebhana.com/cms/rate/index.do?contentUrl=/cms/rate/wpfxd651_01i.do"],
+      "notes": "현찰 살 때 환율 적용. 환율 우대율은 사용자 입력(기본 0)"
+    },
+    "travelwallet": {
+      "name": "트래블월렛", "type": "prepaid",
+      "atm": {"free_usd": 500, "free_count": null, "over_rate": 0.02, "over_fixed_usd": 0},
+      "refund": {"kind": "unknown_unless_used", "min_used_ratio": 0.60},
+      "checked_at": "2026-10-29",
+      "sources": ["https://www.travel-wallet.com/pay_terms.html", "https://www.travel-wallet.com/en/docs/product_manual"],
+      "notes": "최종 충전액의 60% 이상 사용 시 환급 수수료 없음. 그 외 요율은 앱 고시라 미확인"
+    },
+    "travlog": {
+      "name": "하나카드 트래블로그", "type": "prepaid",
+      "atm": {"free_usd": null, "free_count": null, "over_rate": 0, "over_fixed_usd": 0},
+      "refund": {"kind": "ttb_minus_rate", "rate": 0.01},
+      "checked_at": "2026-10-29",
+      "sources": ["https://smart.hanacard.co.kr/travlog/travlog.html"],
+      "notes": "전신환 매입률로 환산 후 1% 차감"
+    },
+    "toss": {
+      "name": "토스뱅크 외화통장 + 체크카드", "type": "prepaid",
+      "atm": {"free_usd": 700, "free_count": 5, "over_rate": 0.01, "over_fixed_usd": 3},
+      "refund": {"kind": "base"},
+      "checked_at": "2026-10-29",
+      "sources": ["https://support.toss.im/faq/tossbank/5515", "https://www.tossbank.com/product-service/fx/account"],
+      "notes": "월 5회 또는 US$700까지 면제, 초과 시 1% + US$3. 초과한 금액에만 1%가 붙는다고 가정"
+    },
+    "soltravel": {
+      "name": "신한카드 SOL트래블 체크", "type": "prepaid",
+      "atm": {"free_usd": null, "free_count": null, "over_rate": 0, "over_fixed_usd": 0},
+      "refund": {"kind": "ttb_spread_discount", "discount": 0.5},
+      "checked_at": "2026-10-29",
+      "sources": ["https://www.shinhancard.com/pconts/html/card/travel/travel_check.html", "https://img.shinhan.com/sbank2016/yak/20240130000000800007LC00003000000121.PDF"],
+      "notes": "재환전 스프레드 50% 우대(2024년 1월 특약). 어느 스프레드인지 미확인이라 전신환 매입률 기준으로 가정"
+    }
+  }
+}
