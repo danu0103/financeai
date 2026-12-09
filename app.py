@@ -1,0 +1,281 @@
+"""웹 화면(Streamlit). 실행: python -m streamlit run app.py
+
+화면은 입력을 받아 pipeline.run에 넘기고 결과를 보여주기만 한다. 금액 계산은 src/travelpay가 한다.
+입력한 내용은 저장하지 않는다.
+"""
+import sys
+from datetime import date
+from pathlib import Path
+
+import altair as alt
+import pandas as pd
+import streamlit as st
+
+sys.path.insert(0, str(Path(__file__).parent / "src"))
+from travelpay import agent6_writer, data_loader, pipeline, stay_discount  # noqa: E402
+from travelpay.agent4_optimizer import BASELINE, TRAVEL  # noqa: E402
+from travelpay.models import InputError  # noqa: E402
+
+BASELINE_NOTE = ("기본 비교는 숙소 할인을 모르고, 현금만 되는 곳은 은행에서 환전하고 나머지는 모두 일반 신용카드"
+                 "(KB국민 마스터 수수료 기준)로 결제하는 사람입니다. 2025년 해외 카드 사용액의 68.5%가 신용카드였습니다"
+                 "(한국은행 2026-02-25 발표). 둘째 줄은 같은 조건에서 신용카드 대신 수수료가 없는 트래블카드"
+                 "(토스뱅크 외화통장 + 체크카드 기준)로 결제하는 사람입니다.")
+
+
+def than(label, amount):
+    """'○○보다 ○원 덜 냅니다' 문장. amount가 음수면 더 낸다."""
+    if abs(amount) < 1:
+        return f"{label}와 내는 돈이 같습니다"
+    return f"{label}보다 {won(abs(amount))} {'덜' if amount > 0 else '더'} 냅니다"
+
+CURRENCIES = {"EUR": "유럽 (유로)", "JPY": "일본 (엔)", "USD": "미국 (달러)"}
+CASH = {"AI가 판단": None, "카드 가능": False, "현금만 가능": True}
+COUNTRIES = ["일본", "미국", "이탈리아", "프랑스", "스페인", "독일", "그리스", "몬테네그로", "기타"]
+MAX_METHODS = 4  # 더 많으면 비교할 조합이 너무 많아진다
+PARTS = {"card_fee": "카드 결제", "exchange_spread": "현금 환전", "atm_fee": "ATM", "refund_loss": "남은 돈 되바꾸기"}
+COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"]
+
+
+def esc(text):
+    """화면에서 $가 수식 기호로, *나 [가 서식으로 바뀌지 않게 한다."""
+    for c in "\\$*_[]`#<>~":
+        text = text.replace(c, "\\" + c)
+    return text
+
+
+def won(x):
+    return f"{x:,.0f}원"
+
+
+@st.cache_data
+def load():
+    ids = data_loader.persona_ids()
+    return data_loader.load_fees(), {p["id"]: p for p in map(data_loader.load_persona, ids)}, data_loader.load_stays()
+
+
+def stay_input(p, key, cards):
+    """(예약에 쓸 카드, 숙소 목록)"""
+    with st.expander("숙소 할인 찾기 (선택)", expanded=bool(p.get("stays"))):
+        owned = st.multiselect("숙소 예약에 쓸 수 있는 카드", list(cards), p.get("stay_cards", []),
+                               format_func=cards.get, key=key("stay_cards"), placeholder="가진 카드 고르기",
+                               help="카드사와 브랜드가 모두 해당하면 둘 다 고르세요. 카드번호는 받지 않습니다.")
+        day = lambda s, k: date.fromisoformat(s[k])
+        rows = [{"숙소": s["name"], "나라": s["country"], "체크인": day(s, "checkin"), "체크아웃": day(s, "checkout"),
+                 "객실 요금(원)": s["room_krw"], "세금·수수료(원)": s["tax_krw"]} for s in p.get("stays", [])]
+        cols = ["숙소", "나라", "체크인", "체크아웃", "객실 요금(원)", "세금·수수료(원)"]
+        money = st.column_config.NumberColumn(min_value=0, step=1000, format="localized")
+        table = st.data_editor(
+            pd.DataFrame(rows, columns=cols).astype({cols[2]: "datetime64[ns]", cols[3]: "datetime64[ns]",
+                                                     cols[4]: "float", cols[5]: "float"}),
+            num_rows="dynamic", hide_index=True, width="stretch", key=key("stays"),
+            column_config={"숙소": st.column_config.TextColumn(max_chars=30),
+                           "나라": st.column_config.SelectboxColumn(options=COUNTRIES),
+                           "체크인": st.column_config.DateColumn(), "체크아웃": st.column_config.DateColumn(),
+                           "객실 요금(원)": money, "세금·수수료(원)": money})
+        st.caption(f"객실 1개 기준, {stay_discount.MAX_STAYS}곳까지. 객실 요금은 세금을 뺀 총액입니다. "
+                   "여기에 적은 숙소비는 위의 '현지에서 쓸 돈'에서 빼 주세요.")
+    stays = []
+    for r in table.to_dict("records"):
+        if all(pd.isna(v) for v in r.values()):
+            continue
+        text = lambda k: r[k] if isinstance(r[k], str) else ""
+        num = lambda k: 0 if pd.isna(r[k]) else r[k]
+        stays.append({"name": text("숙소").strip(), "country": text("나라") or "기타", "checkin": r["체크인"],
+                      "checkout": r["체크아웃"], "room_krw": num("객실 요금(원)"), "tax_krw": num("세금·수수료(원)")})
+    return owned, stays
+
+
+def input_form(fees, personas, cards):
+    pick = st.selectbox("예시로 시작하기", list(personas), format_func=lambda i: personas[i]["title"],
+                        on_change=lambda: st.session_state.pop("result", None),
+                        help="모두 가상 여행자입니다. 고른 뒤 내 여행에 맞게 바꾸세요.")
+    p = personas[pick]
+    key = lambda name: f"{pick}_{name}"  # 예시를 바꾸면 입력칸도 새로 채운다
+    with st.form(f"form_{pick}", enter_to_submit=False):
+        a, b, c = st.columns(3)
+        currency = a.selectbox("어디로 가나요?", list(CURRENCIES), index=list(CURRENCIES).index(p["currency"]),
+                               format_func=CURRENCIES.get, key=key("cur"))
+        days = b.number_input("며칠 동안 가나요?", 1, 30, p["days"], key=key("days"))
+        buffer = c.number_input("예비비 (원)", 0, None, p["buffer_krw"], 10000, key=key("buffer"),
+                                help="모자랄 때를 대비해 남겨 두는 돈입니다.")
+        methods = st.multiselect("가지고 있는 결제수단", list(fees), p["methods"], format_func=lambda m: fees[m]["name"],
+                                 max_selections=MAX_METHODS, key=key("methods"), placeholder="결제수단 고르기")
+        st.markdown("**현지에서 쓸 돈** (항공권 제외)")
+        names = {v: k for k, v in CASH.items()}
+        rows = pd.DataFrame([{"항목": e["name"], "금액(원)": e["amount_krw"], "결제 방법": names[e.get("cash_only")]}
+                             for e in p["expenses"]])
+        table = st.data_editor(
+            rows, num_rows="dynamic", hide_index=True, width="stretch", key=key("table"),
+            column_config={"항목": st.column_config.TextColumn(max_chars=30),
+                           "금액(원)": st.column_config.NumberColumn(min_value=0, step=10000, format="localized"),
+                           "결제 방법": st.column_config.SelectboxColumn(options=list(CASH), default="AI가 판단")})
+        stay_cards, stays = stay_input(p, key, cards)
+        with st.expander("더 정확하게 계산하기 (선택)"):
+            fee0 = p["atm_operator_fee_local"]
+            fee0 = None if fee0 is None else float(fee0)
+            atm = st.number_input(f"현지 ATM 운영사 수수료 (1회, {currency})", 0.0, None, fee0,
+                                  key=key("atm"), help="모르면 비워 두세요. 비우면 ATM을 쓰지 않는 것으로 계산합니다.")
+            disc = st.number_input("현금 환율 우대율 (%)", 0, 100, 0, key=key("disc"))
+            st.caption("결제수단별 한도(원). 없으면 비워 두세요.")
+            caps = {m: st.number_input(f["name"], 0, None, None, 10000, key=key(f"cap_{m}")) for m, f in fees.items()}
+        st.caption("이름, 카드번호, 계좌번호는 적지 마세요. 입력 내용은 저장하지 않습니다. AI 연결이 켜져 있으면 "
+                   "항목 이름과 계산한 배분안이 Google Gemini로 전송됩니다.")
+        if not st.form_submit_button("계산하기", type="primary"):
+            return None
+
+    expenses = []
+    for r in table.to_dict("records"):
+        if pd.isna(r["금액(원)"]):
+            continue
+        name = r["항목"].strip() if isinstance(r["항목"], str) and r["항목"].strip() else "기타"
+        expenses.append({"name": name, "amount_krw": float(r["금액(원)"]), "cash_only": CASH.get(r["결제 방법"])})
+    return {"currency": currency, "days": days, "methods": methods, "expenses": expenses, "buffer_krw": buffer,
+            "stay_cards": stay_cards, "stays": stays, "atm_operator_fee_local": atm, "cash_discount": disc / 100,
+            "caps_krw": {m: v for m, v in caps.items() if v is not None and m in methods}}
+
+
+def plan_rows(plan, trip, fees):
+    money = lambda x: agent6_writer.local(x, trip.currency)
+    rows = [("카드 결제", fees[m]["name"], a) for m, a in plan.pay.items()]
+    rows += [("현금 환전", "은행에서 미리 환전", plan.exchange)] if plan.exchange else []
+    rows += [("현금 인출", f"{fees[m]['name']} (현지 ATM)", a) for m, a in plan.atm.items()]
+    rows += [("예비비", fees[plan.buffer_method]["name"], plan.buffer)] if plan.buffer else []
+    return pd.DataFrame([{"쓰는 곳": k, "결제수단": n, "금액": money(a)} for k, n, a in rows if a > 0])
+
+
+def show_costs(table):
+    known = {n: t["cost"] for n, t in table.items() if not t["cost"].unknown}
+    mine = known["추천 배분안"].total
+    st.markdown(f"추천 배분안은 **{than(BASELINE, known[BASELINE].total - mine)}**.  \n"
+                f"{than(TRAVEL, known[TRAVEL].total - mine)}.")
+    st.caption(BASELINE_NOTE)
+    data = pd.DataFrame([{"방법": n, "비용 종류": label, "비용(원)": round(getattr(c, k)), "순서": i}
+                         for n, c in known.items() for i, (k, label) in enumerate(PARTS.items())])
+    st.altair_chart(alt.Chart(data).mark_bar(height=22).encode(
+        x=alt.X("비용(원):Q", title="매매기준율보다 더 드는 돈 (원)", axis=alt.Axis(format=",.0f", tickCount=4)),
+        y=alt.Y("방법:N", title=None, sort=list(known), axis=alt.Axis(labelLimit=140)),
+        color=alt.Color("비용 종류:N", scale=alt.Scale(domain=list(PARTS.values()), range=COLORS),
+                        legend=alt.Legend(orient="top", title=None, columns=2)),
+        order="순서:Q", tooltip=["방법", "비용 종류", alt.Tooltip("비용(원):Q", format=",.0f")],
+    ).properties(height=44 * len(known) + 150), width="stretch")
+    st.dataframe(pd.DataFrame([
+        {"방법": n, "합계": "계산 불가" if t["cost"].unknown else won(t["cost"].total),
+         **{label: "모름" if t["cost"].unknown and k == "refund_loss" else won(getattr(t["cost"], k))
+                     for k, label in PARTS.items()}} for n, t in table.items()]),
+        hide_index=True, width="stretch")
+    if len(known) < len(table):
+        st.caption("계산 불가: 남은 돈을 되바꿀 때의 수수료를 공식 자료에서 확인하지 못했습니다.")
+
+
+def show_stays(stay):
+    st.subheader("숙소 할인")
+    picks = [x for x in stay["rows"] if x["pick"]]
+    if picks:
+        st.metric("할인 없이 일반 신용카드로 결제할 때보다 덜 내는 돈", won(stay["gain"]),
+                  help="할인액에, 할인받은 만큼 줄어든 카드 수수료를 더한 값입니다.")
+        st.caption(f"할인 없이 수수료 0원 트래블카드로 결제할 때보다는 {won(stay['gain_travel'])} 덜 냅니다 "
+                   "(할인액 - 할인 행사 카드로 결제할 때의 수수료).")
+    else:
+        st.info("조건에 맞고 이득이 나는 할인을 찾지 못했습니다.")
+    st.dataframe(pd.DataFrame([
+        {"숙소": x["stay"]["name"], "쓸 할인": p["offer"]["name"] if p else "없음",
+         "할인액": won(p["discount"]) if p else "-", "줄어든 카드 수수료": won(p["gain"] - p["discount"]) if p else "-",
+         "이득": won(p["gain"]) if p else "-", "이득(트래블카드 사용자 대비)": won(p["gain_travel"]) if p else "-"}
+        for x in stay["rows"] for p in [x["pick"]]]),
+        hide_index=True, width="stretch")
+    for x in stay["rows"]:
+        with st.expander(f"{esc(x['stay']['name'])}: 다른 할인과 근거"):
+            for p in x["options"]:
+                o = p["offer"]
+                if p["gain"] is None:
+                    money = f"할인 {won(p['discount'])}, 카드 비용은 확인 필요"
+                else:
+                    money = (f"할인 {won(p['discount'])} + 줄어든 카드 수수료 {won(p['gain'] - p['discount'])}"
+                             f" = {won(p['gain'])} (트래블카드 사용자 대비 {won(p['gain_travel'])})")
+                only = f" **{esc(o['only_hotels'])}에 묵을 때만.**" if o["only_hotels"] else ""
+                mark = " ← 추천" if p is x["pick"] else ""
+                st.markdown(f"- **{esc(o['name'])}**: {esc(money)}{mark}.{only} 예약 {o['book_end']}까지, "
+                            f"숙박 {o['stay_end'] or '기한은 안내문에 없음'}{'까지' if o['stay_end'] else ''}. {esc(o['note'])}. "
+                            f"근거: {esc(' / '.join(o['quotes']))} ([공식 안내문]({o['url']}), {o['checked_at']} 확인)")
+            if not x["options"]:
+                st.markdown("쓸 수 있는 행사가 없습니다.")
+            st.caption("쓸 수 없는 행사: " + esc(", ".join(f"{q['offer']['name']}({q['why']})" for q in x["rejected"])))
+    st.caption("저장한 공식 행사 11개에서만 찾으며 실시간 가격은 보지 않습니다. 사이트마다 숙소 가격이 같고, 그 숙소가 할인 "
+               "대상이라고 봤습니다. 카드 비용은 KB국민 마스터 신용카드의 수수료로 어림한 값입니다. "
+               "할인 조건은 사람 검토 전이니 예약 전에 공식 안내문을 확인하세요.")
+
+
+def show_result(r, fees):
+    for i in r["issues"]:
+        (st.error if i.level == "error" else st.warning)(esc(i.message))
+    if r["status"] != "완료":
+        st.error("검증을 통과하지 못해 결과를 보여주지 않습니다.")
+        with st.expander("실행 기록", expanded=True):
+            st.text("\n".join(r["log"]))
+        return
+    plan, trip = r["plan"], r["trip"]
+    s, t = r["saving"][BASELINE], r["saving"][TRAVEL]
+    st.metric(f"{BASELINE}보다 {'덜' if s['total'] >= 0 else '더'} 내는 돈", won(abs(s["total"])),
+              help=f"현지 지출 {won(s['local'])} + 숙소 할인 {won(s['stay'])}. {BASELINE_NOTE}")
+    st.markdown(f"{than(TRAVEL, t['total'])} (현지 지출 {won(t['local'])} + 숙소 할인 {won(t['stay'])}).")
+    st.subheader("현지에서 쓸 돈은 이렇게 나누세요")
+    st.metric("매매기준율보다 더 드는 비용", won(r["cost"].total),
+              help="매매기준율은 은행 수수료가 붙지 않은 기준 환율입니다.")
+    st.dataframe(plan_rows(plan, trip, fees), hide_index=True, width="stretch")
+    if plan.buffer and fees[plan.buffer_method]["type"] == "credit":
+        st.caption("예비비를 쓰지 않았다고 보고 계산했습니다. 신용카드로 쓰면 카드 수수료가 더 듭니다.")
+    st.markdown(esc(r["explanation"]))
+    st.caption(r["explanation_label"])
+
+    if r["stay"]:
+        show_stays(r["stay"])
+
+    st.subheader("할 일 목록")
+    for n, (when, text) in enumerate(r["todo"]):
+        st.checkbox(f"({when}) {esc(text)}", key=f"todo_{st.session_state.run_no}_{n}")
+    st.download_button("할 일 목록 내려받기", "\n".join(f"[ ] ({w}) {t}" for w, t in r["todo"]), "할일목록.txt")
+    lo, hi = r["dcc_exposure"]
+    if hi:
+        st.info(f"신용카드를 원화로 결제하면 약 {won(lo)}~{won(hi)}이 더 붙을 수 있습니다 (금융감독원 안내 3~8%).")
+
+    st.subheader("현지 지출: 일반 신용카드·트래블카드 사용자와 비교")
+    show_costs(r["table"])
+    st.subheader("환율이 바뀌면 실제로 나가는 돈")
+    st.dataframe(pd.DataFrame([
+        {"방법": n, **{f"{s:+.0%}" if s else "그대로": won(v) for s, v in t["scenario"].items()}} if t["scenario"]
+        else {"방법": n, "-5%": "계산 불가", "그대로": "계산 불가", "+5%": "계산 불가"} for n, t in r["table"].items()]),
+        hide_index=True, width="stretch")
+    st.caption("예측이 아니라 출국 후 환율이 5% 내리거나 오른다고 가정한 값입니다.")
+
+    with st.expander("에이전트 실행 기록"):
+        st.text("\n".join(r["log"]))
+    with st.expander("계산 근거 보기"):
+        fx = r["fx"]
+        st.markdown(f"환율: [{fx['bank']} 고시]({fx['source_url']}), 기준일 {fx['base_date']}")
+        for m in trip.methods:
+            f = fees[m]
+            links = ", ".join(f"[출처 {n}]({u})" for n, u in enumerate(f["sources"], 1))
+            st.markdown(f"- **{f['name']}** ({f['checked_at']} 확인, {links}): {esc(f['notes'])}")
+    st.caption("참고용 계산이며 최종 결정은 사용자가 합니다. 새 카드 가입을 권하지 않습니다.")
+
+
+def main():
+    st.set_page_config(page_title="해외 결제 비용 최적화", page_icon="💱")
+    st.html("<style>h1, h2, h3, p, li, label { word-break: keep-all; }</style>")
+    st.header("해외 결제 비용 최적화 에이전트")
+    st.markdown("가지고 있는 카드로 숙소 할인을 찾고, 이번 여행에서 얼마를 어디에 나눠 쓸지 계산합니다.")
+    fees, personas, (cards, _) = load()
+    user = input_form(fees, personas, cards)
+    if user:
+        st.session_state.pop("result", None)
+        st.session_state.run_no = st.session_state.get("run_no", 0) + 1
+        try:
+            with st.spinner("여섯 에이전트가 계산하고 검증하는 중입니다."):
+                st.session_state.result = pipeline.run(user, fees=fees)
+        except InputError as e:
+            st.error(esc(str(e)))
+    if "result" in st.session_state:
+        show_result(st.session_state.result, fees)
+
+
+main()

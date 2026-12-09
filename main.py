@@ -1,4 +1,4 @@
-"""실행: python main.py P1   (P1, P2, P3는 가상 페르소나)
+"""실행: python main.py P1   (P1~P4는 가상 페르소나)
 결과 저장: python main.py --save
 """
 import sys
@@ -17,6 +17,17 @@ def report(pid):
     if r["status"] != "완료":
         return "\n".join(out + ["", "**결과를 내지 않음**"] + [f"- {i.message}" for i in r["issues"]])
 
+    out += ["", "### 비교 기준보다 덜 내는 돈 (원, 음수는 더 냄)", "",
+            "| 비교 대상 | 현지 지출 | 숙소 할인 | 합계 |", "|---|--:|--:|--:|"]
+    for n, s in r["saving"].items():
+        out.append(f"| {n} | {s['local']:,.0f} | {s['stay']:,.0f} | {s['total']:,.0f} |")
+    if r["stay"]:
+        out += ["", "### 숙소 할인", "", "| 숙소 | 쓸 할인 | 할인액 | 신용카드 사용자 대비 | 트래블카드 사용자 대비 |",
+                "|---|---|--:|--:|--:|"]
+        for x in r["stay"]["rows"]:
+            p = x["pick"]
+            out.append(f"| {x['stay']['name']} | {p['offer']['name'] if p else '없음'} | "
+                       + (f"{p['discount']:,.0f} | {p['gain']:,.0f} | {p['gain_travel']:,.0f} |" if p else "- | - | - |"))
     out += ["", "### ① 금액 배분안", "", f"{r['explanation']} ({r['explanation_label']})", "",
             "### ② 총비용 비교 (원, 매매기준율보다 더 드는 돈)", "",
             "| 전략 | 결제 수수료 | 환전 스프레드 | ATM | 재환전 손실 | 합계 |", "|---|--:|--:|--:|--:|--:|"]

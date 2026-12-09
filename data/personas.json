@@ -15,6 +15,14 @@
      "methods": ["credit_kb_master", "toss", "cash"],
      "expenses": [{"name": "숙박", "amount_krw": 900000, "cash_only": false}, {"name": "식비", "amount_krw": 600000, "cash_only": false},
                   {"name": "시장 현금 지출", "amount_krw": 1200000, "cash_only": true}, {"name": "교통", "amount_krw": 200000, "cash_only": false}],
-     "buffer_krw": 200000, "atm_operator_fee_local": null}
+     "buffer_krw": 200000, "atm_operator_fee_local": null},
+    {"id": "P4", "title": "이탈리아 7일 2인, 숙소 할인 (가상)", "currency": "EUR", "days": 7,
+     "methods": ["credit_kb_master", "travlog", "cash"],
+     "expenses": [{"name": "식비", "amount_krw": 800000, "cash_only": false}, {"name": "교통", "amount_krw": 200000, "cash_only": false},
+                  {"name": "쇼핑", "amount_krw": 600000, "cash_only": false}, {"name": "시장 현금 지출", "amount_krw": 400000, "cash_only": true}],
+     "buffer_krw": 200000, "atm_operator_fee_local": null, "stay_cards": ["visa_credit"],
+     "stays": [{"name": "로마 호텔", "country": "이탈리아", "checkin": "2027-02-08", "checkout": "2027-02-10", "room_krw": 506000, "tax_krw": 50600},
+               {"name": "피렌체 호텔", "country": "이탈리아", "checkin": "2027-02-10", "checkout": "2027-02-12", "room_krw": 532000, "tax_krw": 53200},
+               {"name": "베네치아 호텔", "country": "이탈리아", "checkin": "2027-02-12", "checkout": "2027-02-14", "room_krw": 718000, "tax_krw": 71800}]}
   ]
 }

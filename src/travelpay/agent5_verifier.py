@@ -10,6 +10,7 @@ from .agent4_optimizer import used_by_method
 from .models import Issue
 
 MAX_AGE_DAYS = 90      # 수수료 확인일이 이보다 오래되면 경고
+MAX_STAY_AGE_DAYS = 14  # 할인 안내문 확인일이 이보다 오래되면 경고
 MAX_FX_AGE_DAYS = 7    # 환율 기준일이 이보다 오래되면 경고
 # 숫자가 없어도 사실과 다를 수 있거나 규제 경계를 넘는 표현
 RISKY_WORDS = ("무료", "수수료 없", "전액", "보장", "무조건", "가입", "발급", "해지", "오를", "내릴", "절약", "아낄")
@@ -115,6 +116,35 @@ def check_plan(plan, cost, trip, fees, rates):
         free = fees[m]["atm"]["free_usd"]
         if free is not None and a * r.base / usd.base > free + 0.01:
             issues.append(Issue("warning", "ATM_LIMIT", f"{fees[m]['name']}: ATM 면제 한도를 넘어 수수료가 붙습니다."))
+    return issues
+
+
+def check_stays(stay, offers, cards, rates, today):
+    """숙소 할인 배정을 다시 확인한다. 할인액은 '원래 요금 - 실제로 낼 요금'으로 다시 구한다."""
+    issues, used, known = [], {}, {o["id"]: o for o in offers}
+    for r in stay["rows"]:
+        if not r["pick"]:
+            continue
+        s, o = r["stay"], known.get(r["pick"]["offer"]["id"])
+        if o is None or not o.get("url") or not o.get("checked_at"):
+            issues.append(Issue("error", "STAY_SOURCE", f"{s['name']}: 할인의 출처나 확인일이 없습니다."))
+            continue
+        used[o["id"]] = used.get(o["id"], 0) + 1
+        pay = s["room"] * (100 - o["rates"].get(s["country"], o["rates"].get("*", 0))) / 100
+        if o["cap_usd"] is not None:
+            pay = max(pay, s["room"] - o["cap_usd"] * rates["USD"].base)
+        if abs(s["room"] - pay - r["pick"]["discount"]) > TOLERANCE:
+            issues.append(Issue("error", "STAY_CALC", f"{s['name']}: 할인액 검산이 다릅니다."))
+        late = o["book_end"] < today.isoformat() or (o["stay_end"] or "9999") < s["checkout"].isoformat()
+        if late or not any(c in o["cards"] for c in cards):
+            issues.append(Issue("error", "STAY_RULE", f"{s['name']}: 할인 조건(기간·카드)에 맞지 않습니다."))
+        age = (today - date.fromisoformat(o["checked_at"])).days
+        if age > MAX_STAY_AGE_DAYS:
+            issues.append(Issue("warning", "OLD_STAY",
+                                f"{o['name']}: 안내문을 확인한 지 {age}일 지났습니다. 예약 전에 다시 확인하세요."))
+    for i, n in used.items():
+        if known[i]["max_uses"] and n > known[i]["max_uses"]:
+            issues.append(Issue("error", "STAY_USES", f"{known[i]['name']}: 쓸 수 있는 횟수를 넘었습니다."))
     return issues
 
 

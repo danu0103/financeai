@@ -2,7 +2,7 @@
 from datetime import date
 
 from . import (agent1_schedule, agent2_cost, agent3_scenario, agent4_optimizer,
-               agent5_verifier, agent6_writer, data_loader)
+               agent5_verifier, agent6_writer, data_loader, stay_discount)
 
 MAX_ROUNDS = 4
 DCC_RANGE = (0.03, 0.08)  # 금융감독원 파인: 해외 원화결제 시 약 3~8% 추가
@@ -45,6 +45,19 @@ def run(user, today=None, fees=None, fx=None):
         log.append("재시도 횟수를 넘어 결과를 내지 않음")
         return result
 
+    stay = None
+    if user.get("stays"):
+        cards, offers = user.get("stay_cards", []), data_loader.load_stays()[1]
+        stay = stay_discount.run(user["stays"], cards, offers, fees, rates, today)
+        log.append(f"숙소 할인: 행사 {len(offers)}개 확인, 조합 {stay['count']:,}개 비교, 이득 {stay['gain']:,.0f}원")
+        stay_issues = agent5_verifier.check_stays(stay, offers, cards, rates, today)
+        plan_issues += stay_issues
+        if any(i.level == "error" for i in stay_issues):
+            log.append("⑤ 숙소 할인 검증: 통과하지 못해 할인을 보여주지 않음")
+            stay = None
+        else:
+            log.append("⑤ 숙소 할인 검증: 통과")
+
     table = {}
     for name, p in ({"추천 배분안": plan} | agent4_optimizer.baselines(trip, fees)).items():
         c = agent2_cost.run(p, trip, fees, rates)
@@ -53,8 +66,15 @@ def run(user, today=None, fees=None, fx=None):
     log.append("③ 환율 시나리오: 전략별 -5% / 0% / +5% 계산")
     credit = sum(a for m, a in plan.pay.items() if fees[m]["type"] == "credit") * rates[trip.currency].base
     text, label, todos = agent6_writer.run(plan, cost, trip, fees)
+    todos = (stay_discount.todo(stay) if stay else []) + todos
     log.append(f"⑥ 결과 작성: {label}")
-    result.update(status="완료", plan=plan, cost=cost, table=table, explanation=text,
+    # 비교 기준보다 덜 내는 돈(현지 지출 + 숙소). 음수면 더 낸다.
+    saving = {}
+    for who, stay_key in ((agent4_optimizer.BASELINE, "gain"), (agent4_optimizer.TRAVEL, "gain_travel")):
+        s = {"local": table[who]["cost"].total - cost.total, "stay": stay[stay_key] if stay else 0.0}
+        saving[who] = s | {"total": s["local"] + s["stay"]}
+        log.append(f"비교: {who}보다 {s['local'] + s['stay']:,.0f}원 덜 냄")
+    result.update(status="완료", plan=plan, cost=cost, table=table, stay=stay, saving=saving, explanation=text,
                   explanation_label=label, todo=todos, issues=issues + plan_issues,
                   dcc_exposure=tuple(credit * r for r in DCC_RANGE))
     return result

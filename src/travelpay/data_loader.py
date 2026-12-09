@@ -1,4 +1,4 @@
-"""수수료·환율·가상 페르소나 파일 읽기."""
+"""수수료·환율·숙소 할인·가상 페르소나 파일 읽기."""
 import json
 from pathlib import Path
 
@@ -13,6 +13,12 @@ def _read(name):
 
 def load_fees():
     return _read("fees.json")["methods"]
+
+
+def load_stays():
+    """({카드 id: 이름}, [숙소 할인 행사])"""
+    raw = _read("stay_offers.json")
+    return raw["cards"], raw["offers"]
 
 
 def load_fx():

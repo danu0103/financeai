@@ -28,12 +28,28 @@ def user(**change):
 # ---- 전체 흐름 ----
 
 @pytest.mark.parametrize("pid", data_loader.persona_ids())
-def test_every_persona_finishes_and_is_not_worse_than_baselines(pid):
-    r = pipeline.run(data_loader.load_persona(pid), today=TODAY)
+def test_every_persona_finishes_and_saving_adds_up(pid):
+    p = data_loader.load_persona(pid)
+    r = pipeline.run(p, today=TODAY)
     assert r["status"] == "완료"
-    for t in r["table"].values():
-        if not t["cost"].unknown:
-            assert r["cost"].total <= t["cost"].total + 0.01
+    assert list(r["table"]) == ["추천 배분안", "일반 신용카드 사용자", "트래블카드 사용자"]
+    for label, card in (("일반 신용카드 사용자", "credit_kb_master"), ("트래블카드 사용자", "toss")):
+        s = r["saving"][label]
+        assert s["local"] == pytest.approx(r["table"][label]["cost"].total - r["cost"].total)
+        assert s["total"] == pytest.approx(s["local"] + s["stay"])
+        # 기준 카드와 현금을 가졌으면 기준과 같은 배분안도 후보이므로 기준보다 비쌀 수 없다.
+        if {card, "cash"} <= set(p["methods"]):
+            assert s["local"] >= -0.01
+    assert r["explanation_label"] in ("AI가 작성한 설명", "규칙으로 작성한 설명")
+    # 트래블카드 사용자는 수수료가 없어 신용카드 사용자보다 비교 금액이 작다.
+    assert r["saving"]["트래블카드 사용자"]["total"] <= r["saving"]["일반 신용카드 사용자"]["total"] + 0.01
+
+
+def test_without_credit_card_can_cost_more_than_baseline():
+    # P2는 신용카드가 없어 예비비를 현금으로 들고 가야 하고, 남은 돈을 되바꿀 때 손해가 난다.
+    # 쓰지 않은 예비비에 비용이 없는 신용카드 사용자보다 비싸게 나오는 것이 맞다.
+    r = pipeline.run(data_loader.load_persona("P2"), today=TODAY)
+    assert r["saving"]["일반 신용카드 사용자"]["local"] < 0 and r["plan"].buffer_method == "cash"
 
 
 def test_verifier_sends_back_to_optimizer_when_fee_is_unknown():

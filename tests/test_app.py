@@ -1,0 +1,89 @@
+"""웹 화면이 실제로 열리고, 화면의 숫자가 pipeline 결과와 같은지 확인한다. (AI는 부르지 않는다)"""
+import sys
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from travelpay import data_loader, llm, pipeline  # noqa: E402
+
+
+@pytest.fixture
+def app(monkeypatch):
+    monkeypatch.setattr(llm, "ask", lambda *a, **k: None)
+    return AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
+
+
+def calculate(app):
+    return next(b for b in app.button if b.label == "계산하기").click().run()
+
+
+def test_opens(app):
+    assert not app.exception
+    assert "result" not in app.session_state
+
+
+@pytest.mark.parametrize("pid", data_loader.persona_ids())
+def test_same_as_pipeline(app, pid):
+    app.selectbox[0].select(pid).run()
+    calculate(app)
+    assert not app.exception
+    r = pipeline.run(data_loader.load_persona(pid))
+    s, t = r["saving"]["일반 신용카드 사용자"], r["saving"]["트래블카드 사용자"]
+    assert app.metric[0].value == f"{abs(s['total']):,.0f}원"
+    assert ("덜" if s["total"] >= 0 else "더") in app.metric[0].label
+    # 둘째 줄: 트래블카드 사용자와 비교 (같으면 '같습니다')
+    second = f"{abs(t['total']):,.0f}원" if abs(t["total"]) >= 1 else "내는 돈이 같습니다"
+    assert any(m.value.startswith("트래블카드 사용자") and second in m.value for m in app.markdown)
+    assert app.metric[1].value == f"{r['cost'].total:,.0f}원"
+    assert len(app.checkbox) == len(r["todo"])
+
+
+def test_input_error_is_shown_without_result(app):
+    calculate(app)
+    app.multiselect[0].set_value(["credit_kb_master"])
+    calculate(app)
+    assert not app.exception
+    assert app.error and "현금을 구할 수단" in app.error[0].value
+    assert not app.metric
+
+
+def test_result_stays_when_todo_is_checked(app):
+    calculate(app)
+    before = app.metric[0].value
+    app.checkbox[0].check().run()
+    assert not app.exception and app.metric[0].value == before and app.checkbox[0].value
+
+
+def test_cap_is_used(app):
+    app.selectbox[0].select("P3").run()
+    next(n for n in app.number_input if n.key == "P3_cap_toss").set_value(100000)
+    calculate(app)
+    assert not app.exception
+    plan = app.session_state["result"]["plan"]
+    rate = data_loader.load_fx()[1]["EUR"].base
+    used = plan.pay.get("toss", 0) + (plan.buffer if plan.buffer_method == "toss" else 0)
+    assert used * rate <= 100000 + 1
+
+
+def test_changing_example_clears_old_result(app):
+    calculate(app)
+    app.selectbox[0].select("P2").run()
+    assert not app.exception and not app.metric
+
+
+def test_stay_discount_is_shown(app):
+    app.selectbox[0].select("P4").run()
+    calculate(app)
+    assert not app.exception
+    r = pipeline.run(data_loader.load_persona("P4"))
+    if r["stay"]["gain"]:  # 행사 예약 기간이 끝나면 이득이 0원이다
+        assert app.metric[2].value == f"{r['stay']['gain']:,.0f}원"
+    assert app.session_state["result"]["stay"]["gain"] == r["stay"]["gain"]
+
+
+def test_stay_is_hidden_without_stays(app):
+    calculate(app)
+    assert app.session_state["result"]["stay"] is None and len(app.metric) == 2

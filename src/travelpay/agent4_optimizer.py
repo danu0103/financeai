@@ -86,18 +86,23 @@ def run(trip, fees, rates, banned=()):
     return best[1], best[2], count
 
 
+BASELINE = "일반 신용카드 사용자"
+BASELINE_CARD = "credit_kb_master"
+TRAVEL = "트래블카드 사용자"
+TRAVEL_CARD = "toss"  # 결제·환급 수수료가 모두 0원이라 트래블카드 중 가장 유리한 쪽으로 잡는다
+
+
 def baselines(trip, fees):
-    """비교용 단순 전략. 현금 전용 지출은 어느 전략이든 환전 현금으로 낸다."""
+    """비교 기준 두 가지. 사용자가 가진 결제수단과 상관없이 같은 사람과 비교한다.
+
+    1. 일반 신용카드 사용자(기본): 2025년 거주자 카드 해외 사용액 중 신용카드가 68.5%였다
+       (한국은행 2026-02-25 발표, 보도 재인용). 카드로 낼 수 있는 지출은 모두 신용카드
+       (KB국민 마스터 수수료 기준)로 내고, 예비비도 신용카드에 둔다(쓰지 않으면 비용이 없다).
+    2. 트래블카드 사용자(둘째 줄): 토스뱅크 외화통장 + 체크카드로 내고 예비비도 거기에 둔다.
+    둘 다 현금만 되는 지출은 은행에서 환전한다.
+    """
     out = {}
-    if "cash" not in trip.methods and trip.cash_need:
-        return out
-    for kind, label in (("credit", "신용카드 중심"), ("prepaid", "트래블카드 중심")):
-        for m in trip.methods:
-            if fees[m]["type"] == kind:
-                out[label] = Plan(pay={m: trip.card_need} if trip.card_need else {}, exchange=trip.cash_need,
-                                  buffer_method=m if trip.buffer else None, buffer=trip.buffer)
-                break
-    if "cash" in trip.methods:
-        out["전액 현금 환전"] = Plan(exchange=trip.card_need + trip.cash_need,
-                                buffer_method="cash" if trip.buffer else None, buffer=trip.buffer)
+    for label, card in ((BASELINE, BASELINE_CARD), (TRAVEL, TRAVEL_CARD)):
+        out[label] = Plan(pay={card: trip.card_need} if trip.card_need else {}, exchange=trip.cash_need,
+                          buffer_method=card if trip.buffer else None, buffer=trip.buffer)
     return out

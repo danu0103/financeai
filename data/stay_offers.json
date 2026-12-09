@@ -1,0 +1,373 @@
+{
+ "_설명": "2026-11-29에 카드사·카드 브랜드의 공식 안내문에서 확인한 해외 숙소 할인 행사 11개. 안내문 전문은 싣지 않고 짧은 근거 구절과 링크만 둔다. 사람 검토 전. rates의 *는 나라 제한 없음(또는 나머지 나라), null은 안내문에 없다는 뜻",
+ "cards": {
+  "visa_credit": "Visa 신용카드",
+  "visa_check": "Visa 체크·선불카드",
+  "shinhan": "신한카드",
+  "nh": "NH농협카드",
+  "amex": "아멕스 카드",
+  "jcb": "JCB 카드"
+ },
+ "offers": [
+  {
+   "id": "shinhan_agoda",
+   "name": "신한카드 × 아고다",
+   "site": "아고다",
+   "cards": [
+    "shinhan"
+   ],
+   "rates": {
+    "태국": 10,
+    "미국": 10,
+    "말레이시아": 10,
+    "*": 7
+   },
+   "book_start": "2026-10-01",
+   "book_end": "2026-12-31",
+   "stay_start": "2026-10-01",
+   "stay_end": "2027-06-30",
+   "min_nights": 1,
+   "currencies": [
+    "USD"
+   ],
+   "cap_usd": null,
+   "max_uses": null,
+   "only_hotels": null,
+   "code": null,
+   "how": "신한카드 전용 페이지에서 결제 통화를 USD로 바꾸고 선불로 예약",
+   "note": "법인·BC·선불·기프트 카드 제외. '쿠폰적용 가능' 표시가 있는 숙소만",
+   "quotes": [
+    "태국, 미국, 말레이시아 10% 즉시할인",
+    "상기 최대 10% 할인 지역 외 호텔 결제 시 7% 즉시 할인",
+    "결제통화를 USD($)변경"
+   ],
+   "url": "https://www.shinhancard.com/pconts/html/benefit/event/1238187_2239.html",
+   "checked_at": "2026-11-29"
+  },
+  {
+   "id": "nh_agoda",
+   "name": "NH농협카드 × 아고다",
+   "site": "아고다",
+   "cards": [
+    "nh"
+   ],
+   "rates": {
+    "태국": 10,
+    "미국": 10,
+    "말레이시아": 10,
+    "*": 7
+   },
+   "book_start": "2026-10-01",
+   "book_end": "2026-12-31",
+   "stay_start": "2026-10-01",
+   "stay_end": "2027-06-30",
+   "min_nights": 1,
+   "currencies": [
+    "USD"
+   ],
+   "cap_usd": null,
+   "max_uses": null,
+   "only_hotels": null,
+   "code": null,
+   "how": "NH농협카드 전용 페이지에서 결제 통화를 USD로 바꾸고 선불로 예약",
+   "note": "해외겸용 개인카드만(BC·선불·기프트 제외). '프로모션 상품' 배너가 있는 객실만. 예산 소진 시 조기 종료",
+   "quotes": [
+    "태국,미국 말레이시아10%",
+    "그 외 전 지역7%",
+    "결제 통화를 미화(USD)로 변경 후"
+   ],
+   "url": "https://card.nonghyup.com/servlet/IpCb2002R.act?EVT_CRT_SQNO=4123",
+   "checked_at": "2026-11-29"
+  },
+  {
+   "id": "visa_hotels15",
+   "name": "Visa × 호텔스닷컴 (VISA15)",
+   "site": "호텔스닷컴",
+   "cards": [
+    "visa_credit",
+    "visa_check"
+   ],
+   "rates": {
+    "*": 15
+   },
+   "book_start": "2026-09-16",
+   "book_end": "2026-12-31",
+   "stay_start": "2026-09-16",
+   "stay_end": "2027-03-31",
+   "min_nights": 1,
+   "currencies": [
+    "USD"
+   ],
+   "cap_usd": 70,
+   "max_uses": 50,
+   "only_hotels": null,
+   "code": "VISA15",
+   "how": "Visa 페이지의 링크로 들어가 USD로 선결제",
+   "note": "선착순 마감. 제외 호텔 있음. 한 예약에 객실이 여럿이면 1개 객실에만 할인",
+   "quotes": [
+    "15% off",
+    "KRW and USD",
+    "USD: 70.0000"
+   ],
+   "url": "https://www.visakorea.com/ko_kr/visa-commercial-offers/hotelscom/181360",
+   "checked_at": "2026-11-29"
+  },
+  {
+   "id": "visa_hotels8",
+   "name": "Visa × 호텔스닷컴 (VISA8)",
+   "site": "호텔스닷컴",
+   "cards": [
+    "visa_credit",
+    "visa_check"
+   ],
+   "rates": {
+    "*": 8
+   },
+   "book_start": "2026-01-01",
+   "book_end": "2027-12-31",
+   "stay_start": null,
+   "stay_end": null,
+   "min_nights": 1,
+   "currencies": [
+    "KRW"
+   ],
+   "cap_usd": null,
+   "max_uses": 5,
+   "only_hotels": null,
+   "code": "VISA8",
+   "how": "Visa 전용 페이지에서 원화로 선결제",
+   "note": "참여 호텔만. 첫 번째 객실에만 할인. 원화 결제 때 붙는 수수료를 공식 자료에서 확인하지 못함",
+   "quotes": [
+    "Korea 8% VISA8",
+    "외화로 결제하는 예약",
+    "최대 다섯 번의 예약에만"
+   ],
+   "url": "https://www.visakorea.com/ko_kr/visa-commercial-offers/hotelscom/173474",
+   "checked_at": "2026-11-29"
+  },
+  {
+   "id": "visa_trip",
+   "name": "Visa × 트립닷컴",
+   "site": "트립닷컴",
+   "cards": [
+    "visa_credit",
+    "visa_check"
+   ],
+   "rates": {
+    "*": 6
+   },
+   "book_start": null,
+   "book_end": "2026-12-31",
+   "stay_start": null,
+   "stay_end": null,
+   "min_nights": 1,
+   "currencies": [
+    "USD"
+   ],
+   "cap_usd": null,
+   "max_uses": null,
+   "only_hotels": null,
+   "code": "VISAHOTEL06",
+   "how": "Visa 전용 페이지에서 USD로 온라인 사전 결제",
+   "note": "일부 객실 제외. 예산 소진 시 조기 종료",
+   "quotes": [
+    "국내외 호텔 6% 할인",
+    "미화(USD)로 Visa카드 결제 시에만"
+   ],
+   "url": "https://www.visakorea.com/ko_kr/visa-offers-and-perks/tripcom/159344",
+   "checked_at": "2026-11-29"
+  },
+  {
+   "id": "visa_expedia",
+   "name": "Visa × 익스피디아",
+   "site": "익스피디아",
+   "cards": [
+    "visa_credit"
+   ],
+   "rates": {
+    "*": 8
+   },
+   "book_start": "2026-01-01",
+   "book_end": "2027-12-31",
+   "stay_start": "2026-01-01",
+   "stay_end": "2028-06-30",
+   "min_nights": 1,
+   "currencies": [],
+   "cap_usd": null,
+   "max_uses": 1,
+   "only_hotels": null,
+   "code": "VISAYRO",
+   "how": "Visa 전용 페이지에 로그인해 선결제",
+   "note": "1인 1회. 제외 숙소 있음. 한 예약에 객실이 여럿이면 1개 객실에만 할인. 결제 통화는 안내문에 없음",
+   "quotes": [
+    "Korea 8% VISAYRO",
+    "Visa Credit Card",
+    "1회만 유효"
+   ],
+   "url": "https://www.visakorea.com/ko_kr/visa-offers-and-perks/expedia/173476",
+   "checked_at": "2026-11-29"
+  },
+  {
+   "id": "visa_banyan",
+   "name": "Visa × 반얀그룹",
+   "site": "반얀그룹 호텔",
+   "cards": [
+    "visa_credit",
+    "visa_check"
+   ],
+   "rates": {
+    "중국": 20,
+    "그리스": 20,
+    "인도": 20,
+    "인도네시아": 20,
+    "일본": 20,
+    "라오스": 20,
+    "말레이시아": 20,
+    "몰디브": 20,
+    "멕시코": 20,
+    "몬테네그로": 20,
+    "모로코": 20,
+    "카타르": 20,
+    "사우디아라비아": 20,
+    "싱가포르": 20,
+    "태국": 20,
+    "아랍에미리트": 20,
+    "베트남": 20
+   },
+   "book_start": "2026-05-15",
+   "book_end": "2026-12-31",
+   "stay_start": "2026-05-15",
+   "stay_end": "2026-12-31",
+   "min_nights": 2,
+   "currencies": [],
+   "cap_usd": null,
+   "max_uses": null,
+   "only_hotels": "반얀그룹 참여 호텔",
+   "code": "VISABT",
+   "how": "반얀그룹 웹사이트에서 직접 예약하고 체크인 때 그 Visa 카드 제시",
+   "note": "결제 통화는 안내문에 없음",
+   "quotes": [
+    "20% 할인",
+    "최소 2박 연속 숙박"
+   ],
+   "url": "https://www.visakorea.com/ko_kr/visa-offers-and-perks/banyan-group/172676",
+   "checked_at": "2026-11-29"
+  },
+  {
+   "id": "visa_dusit",
+   "name": "Visa × 두짓",
+   "site": "두짓 호텔",
+   "cards": [
+    "visa_credit"
+   ],
+   "rates": {
+    "*": 10
+   },
+   "book_start": "2026-07-15",
+   "book_end": "2027-01-31",
+   "stay_start": "2026-07-15",
+   "stay_end": "2027-01-31",
+   "min_nights": 1,
+   "currencies": [],
+   "cap_usd": null,
+   "max_uses": null,
+   "only_hotels": "두짓 참여 호텔",
+   "code": "VISA2026",
+   "how": "두짓 Visa 전용 페이지에서 사전 예약",
+   "note": "참여 호텔의 나라 목록은 확인 필요. 결제 통화는 안내문에 없음",
+   "quotes": [
+    "객실 요금 10% 할인",
+    "결제는 VISA 신용카드로만"
+   ],
+   "url": "https://www.visakorea.com/ko_kr/visa-offers-and-perks/dusit-thani/179176",
+   "checked_at": "2026-11-29"
+  },
+  {
+   "id": "jcb_renew",
+   "name": "JCB × 호텔 리뉴",
+   "site": "호텔 리뉴",
+   "cards": [
+    "jcb"
+   ],
+   "rates": {
+    "미국": 20
+   },
+   "book_start": "2026-08-01",
+   "book_end": "2026-12-31",
+   "stay_start": null,
+   "stay_end": "2027-06-30",
+   "min_nights": 1,
+   "currencies": [],
+   "cap_usd": null,
+   "max_uses": 1,
+   "only_hotels": "미국 호놀룰루 호텔 리뉴",
+   "code": null,
+   "how": "JCB 회원 전용 예약 페이지에서 예약하고 전액 JCB 카드로 결제",
+   "note": "회원 1인 1회 원칙. 결제 통화는 안내문에 없음",
+   "quotes": [
+    "숙박요금에서 20% 할인",
+    "Honolulu, HI"
+   ],
+   "url": "https://www.specialoffers.jcb/kr/offers/detail/A-00050588-03/",
+   "checked_at": "2026-11-29"
+  },
+  {
+   "id": "amex_hotels",
+   "name": "아멕스 × 호텔스닷컴",
+   "site": "호텔스닷컴",
+   "cards": [
+    "amex"
+   ],
+   "rates": {
+    "*": 8
+   },
+   "book_start": null,
+   "book_end": "2026-12-31",
+   "stay_start": null,
+   "stay_end": "2027-06-30",
+   "min_nights": 1,
+   "currencies": [],
+   "cap_usd": null,
+   "max_uses": null,
+   "only_hotels": null,
+   "code": "AMEX8",
+   "how": "아멕스 페이지의 링크로 들어가 온라인 전액 결제",
+   "note": "참여 호텔만. 결제 통화는 안내문에 없음",
+   "quotes": [
+    "Hotels.com 8% 할인",
+    "예약 기간 : 26년 12월 31일"
+   ],
+   "url": "https://www.americanexpress.com/ko-kr/network/benefits/offers/offer05.html",
+   "checked_at": "2026-11-29"
+  },
+  {
+   "id": "amex_expedia",
+   "name": "아멕스 × 익스피디아",
+   "site": "익스피디아",
+   "cards": [
+    "amex"
+   ],
+   "rates": {
+    "*": 8
+   },
+   "book_start": null,
+   "book_end": "2026-12-31",
+   "stay_start": null,
+   "stay_end": "2027-06-30",
+   "min_nights": 1,
+   "currencies": [],
+   "cap_usd": null,
+   "max_uses": null,
+   "only_hotels": null,
+   "code": "AMEXKR8",
+   "how": "아멕스 페이지의 링크로 들어가 온라인 선결제",
+   "note": "제외 호텔 있음. 결제 통화는 안내문에 없음",
+   "quotes": [
+    "Expedia 8% 할인",
+    "숙박 기간 : 27년 6월 30일"
+   ],
+   "url": "https://www.americanexpress.com/ko-kr/network/benefits/offers/offer05.html",
+   "checked_at": "2026-11-29"
+  }
+ ]
+}
