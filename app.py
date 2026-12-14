@@ -203,9 +203,13 @@ def show_stays(stay):
     st.dataframe(pd.DataFrame([
         {"숙소": x["stay"]["name"], "쓸 할인": p["offer"]["name"] if p else "없음",
          "할인액": won(p["discount"]) if p else "-", "줄어든 카드 수수료": won(p["gain"] - p["discount"]) if p else "-",
-         "이득": won(p["gain"]) if p else "-", "이득(트래블카드 사용자 대비)": won(p["gain_travel"]) if p else "-"}
+         "이득": won(p["gain"]) if p else "-", "이득(트래블카드 사용자 대비)": won(p["gain_travel"]) if p else "-",
+         "예약 마감": p["offer"]["book_end"] if p else "-", "안내문": p["offer"]["url"] if p else None}
         for x in stay["rows"] for p in [x["pick"]]]),
-        hide_index=True, width="stretch")
+        hide_index=True, width="stretch",
+        column_order=["숙소", "쓸 할인", "예약 마감", "안내문", "할인액", "줄어든 카드 수수료", "이득",
+                      "이득(트래블카드 사용자 대비)"],
+        column_config={"안내문": st.column_config.LinkColumn(display_text="열기")})
     for x in stay["rows"]:
         with st.expander(f"{esc(x['stay']['name'])}: 다른 할인과 근거"):
             for p in x["options"]:

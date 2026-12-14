@@ -144,3 +144,11 @@ def test_pipeline_hides_discount_when_verifier_fails(monkeypatch):
     monkeypatch.setattr(stay_discount, "run", broken)
     r = pipeline.run(p, today=TODAY)
     assert r["status"] == "완료" and r["stay"] is None and all(w != "숙소 예약" for w, _ in r["todo"])
+
+
+def test_todo_asks_to_check_price_again():
+    """할인을 고른 경우에만, 예약 뒤 가격을 다시 확인하라는 할 일이 한 번 들어간다."""
+    pick = {"offer": {"name": "행사", "how": "방법", "code": None, "book_end": "2026-12-31"}}
+    todos = stay_discount.todo({"rows": [{"stay": {"name": "A"}, "pick": pick}]})
+    assert sum("가격을 다시 확인" in text for _, text in todos) == 1
+    assert "2026-12-31까지 예약" in todos[0][1]

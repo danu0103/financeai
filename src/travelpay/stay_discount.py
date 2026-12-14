@@ -138,4 +138,6 @@ def todo(result):
             out.append(("숙소 예약", f"{r['stay']['name']}: {o['name']}. {o['how']}{code} ({o['book_end']}까지 예약)"))
     if out:
         out.append(("숙소 예약", "할인이 없는 다른 사이트의 최종 금액과 비교하고, 결제 화면에서 할인 적용 확인"))
+        out.append(("숙소 예약", "무료 취소 요금으로 예약했다면 취소 마감 전에 가격을 다시 확인 "
+                                "(더 싸졌으면 새 예약에도 할인이 적용되는지 본 뒤 기존 예약 취소)"))
     return out
