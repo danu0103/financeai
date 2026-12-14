@@ -38,8 +38,7 @@ def recompute(plan, trip, fees, rates):
                 paid += ((amount_usd - rule["free_usd"]) * rule["over_rate"] + rule["over_fixed_usd"]) * usd.base
     paid += plan.exchange * cash_price
 
-    if plan.buffer:
-        b, n = plan.buffer_method, plan.buffer
+    for b, n in plan.buffer.items():
         if fees[b]["type"] == "cash":
             paid += n * cash_price
             back += n * r.cash_sell
@@ -96,13 +95,13 @@ def check_plan(plan, cost, trip, fees, rates):
         error("UNKNOWN_FEE", f"{fees[m]['name']}: 환급 수수료를 몰라 예비비를 둘 수 없습니다.", ban=("buffer", m))
     if not cost.unknown and abs(recompute(plan, trip, fees, rates) - cost.total) > TOLERANCE:
         error("CALC_MISMATCH", "검산 결과가 비용 계산과 다릅니다.", retry="cost")
-    numbers = list(plan.pay.values()) + list(plan.atm.values()) + [plan.exchange, plan.buffer]
+    numbers = [*plan.pay.values(), *plan.atm.values(), *plan.buffer.values(), plan.exchange]
     if any(x < -1e-6 for x in numbers):
         error("NEGATIVE", "음수 금액이 있습니다.")
     total = sum(plan.pay.values()) + plan.exchange + sum(plan.atm.values())
     if abs(total - trip.card_need - trip.cash_need) > 0.01:
         error("SUM", "배분 합계가 예상 지출과 다릅니다.")
-    if abs(plan.buffer - trip.buffer) > 0.01:
+    if abs(sum(plan.buffer.values()) - trip.buffer) > 0.01:
         error("BUFFER", "예비비가 입력과 다릅니다.")
     if plan.exchange + sum(plan.atm.values()) + 0.01 < trip.cash_need:
         error("CASH_SHORT", "현금이 필요한 금액보다 적습니다.")

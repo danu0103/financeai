@@ -37,8 +37,7 @@ class Plan:
     pay: dict = field(default_factory=dict)  # 카드 지출: 수단 -> 금액
     exchange: float = 0.0                    # 출국 전 현금 환전(예비비 제외)
     atm: dict = field(default_factory=dict)  # ATM 인출: 수단 -> 금액 (수단마다 1회 인출로 가정)
-    buffer_method: str | None = None         # 예비비를 둘 수단
-    buffer: float = 0.0
+    buffer: dict = field(default_factory=dict)  # 예비비: 수단 -> 금액 (여러 곳에 나눠 담을 수 있음)
 
 
 @dataclass

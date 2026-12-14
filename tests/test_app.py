@@ -88,7 +88,7 @@ def test_cap_is_used(app):
     assert not app.exception
     plan = app.session_state["result"]["plan"]
     rate = data_loader.load_fx()[1]["EUR"].base
-    used = plan.pay.get("toss", 0) + (plan.buffer if plan.buffer_method == "toss" else 0)
+    used = plan.pay.get("toss", 0) + plan.buffer.get("toss", 0)
     assert used * rate <= 100000 + 1
 
 
@@ -152,6 +152,15 @@ def test_ai_guess_is_shown_until_fixed(app, monkeypatch):
     app.session_state["cash_fix"] = {"숙박": False, "식비": False}
     calculate(app)
     assert not app.exception and not guessed()
+
+
+def test_reason_is_shown_when_buffer_must_be_cash(app):
+    """P2는 예비비 일부를 현금으로 가져가 트래블카드 사용자보다 더 낸다. 그 이유를 화면에 적는다."""
+    app.selectbox[0].select("P2").run()
+    calculate(app)
+    assert not app.exception
+    assert any("현지에서 더 내는 이유" in h.proto.body and "173.24 USD" in h.proto.body for h in app.get("html"))
+    assert any(c.value.startswith("예비비를 나눠 담았어요") for c in app.caption)
 
 
 def test_back_to_input_keeps_what_was_typed(app):

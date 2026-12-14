@@ -38,8 +38,14 @@ def refund_rate(mid, plan, trip, fees, rate):
     if r["kind"] == "ttb_spread_discount":
         return rate.base - (rate.base - rate.ttb) * (1 - r["discount"])
     used = prepaid_use(plan, trip, mid)
-    charged = used + plan.buffer
+    charged = used + plan.buffer.get(mid, 0)
     return rate.base if charged and used / charged >= r["min_used_ratio"] else None
+
+
+def cash_buffer_unit(trip, rate):
+    """예비비 1단위를 현금으로 가져갔다가 되팔 때 드는 원화(살 때 차이 + 팔 때 차이)."""
+    buy = rate.cash_buy - (rate.cash_buy - rate.base) * trip.cash_discount
+    return (buy - rate.base) + (rate.base - rate.cash_sell)
 
 
 def run(plan, trip, fees, rates):
@@ -58,17 +64,16 @@ def run(plan, trip, fees, rates):
         issuer = atm_issuer_fee_usd(amt * rate.base / usd.base, fees[mid]["atm"])
         c.atm_fee += issuer * usd.base + trip.atm_operator_fee * rate.base
 
-    if plan.buffer > 0:
-        b = plan.buffer_method
+    for b, amount in plan.buffer.items():
         kind = fees[b]["type"]
         if kind == "cash":
-            c.exchange_spread += plan.buffer * (buy - rate.base)
-            c.refund_loss += plan.buffer * (rate.base - rate.cash_sell)
+            c.exchange_spread += amount * (buy - rate.base)
+            c.refund_loss += amount * (rate.base - rate.cash_sell)
         elif kind == "prepaid":
             rr = refund_rate(b, plan, trip, fees, rate)
             if rr is None:
                 c.unknown.append(b)
             else:
-                c.refund_loss += plan.buffer * (rate.base - rr)
+                c.refund_loss += amount * (rate.base - rr)
         # 신용카드에 둔 예비비는 쓰지 않으면 비용이 없다.
     return c

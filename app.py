@@ -13,7 +13,7 @@ import pandas as pd
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))
-from travelpay import agent6_writer, data_loader, pipeline, stay_discount  # noqa: E402
+from travelpay import agent2_cost, agent6_writer, data_loader, pipeline, stay_discount  # noqa: E402
 from travelpay.agent4_optimizer import BASELINE, TRAVEL  # noqa: E402
 from travelpay.models import InputError  # noqa: E402
 
@@ -229,7 +229,7 @@ def plan_rows(plan, fees):
     rows = [(fees[m]["name"], "카드 결제", a) for m, a in plan.pay.items()]
     rows += [("은행에서 미리 환전", "현금 환전", plan.exchange)] if plan.exchange else []
     rows += [(f"{fees[m]['name']} (현지 ATM)", "현금 인출", a) for m, a in plan.atm.items()]
-    rows += [(fees[plan.buffer_method]["name"], "예비비", plan.buffer)] if plan.buffer else []
+    rows += [(fees[m]["name"], "예비비", a) for m, a in plan.buffer.items()]
     return [r for r in rows if r[2] > 0]
 
 
@@ -374,14 +374,27 @@ def ai_guesses(trip):
     return lines
 
 
-def show_summary(r):
+def cash_buffer_note(r, fees):
+    """비교 대상보다 더 내는데 예비비를 현금으로 가져가야 하면, 그 이유를 적는다."""
+    trip, amount = r["trip"], r["plan"].buffer.get("cash", 0)
+    dearer = [who for who, s in r["saving"].items() if s["local"] < -0.5]
+    if not amount or not dearer:
+        return None
+    loss = amount * agent2_cost.cash_buffer_unit(trip, data_loader.load_fx()[1][trip.currency])
+    return (f"{'·'.join(dearer)}보다 현지에서 더 내는 이유: 예비비 중 {agent6_writer.local(amount, trip.currency)}를 현금으로 가져가요. "
+            f"안 쓰고 되팔면 {won(loss)}의 손해가 생겨요. 비교 대상은 예비비를 카드(계좌)에 둬서 "
+            "안 쓰면 비용이 없다고 봤어요.")
+
+
+def show_summary(r, fees):
     trip, user = r["trip"], st.session_state.user
     s, t = r["saving"][BASELINE], r["saving"][TRAVEL]
     st.button("← 다시 입력하기", on_click=back_to_input, type="tertiary")
     st.caption(f"{CURRENCIES[trip.currency]}, {user['days']}일 여행")
     st.metric(f"{BASELINE}보다 {'덜' if s['total'] >= 0 else '더'} 내는 돈", won(abs(s["total"])),
               help=f"현지 지출 {won(s['local'])} + 숙소 할인 {won(s['stay'])}. {BASELINE_NOTE}")
-    for guess in ai_guesses(trip):
+    note = cash_buffer_note(r, fees)
+    for guess in ai_guesses(trip) + ([note] if note else []):
         st.html(f'<div class="guess">{escape(guess)}</div>')
     st.html(f'<div class="sum first"><span>숙소 할인</span><b>{won(s["stay"])}</b></div>'
             f'<div class="sum"><span>현지 결제에서 아끼는 돈</span><b>{won(s["local"])}</b></div>')
@@ -449,7 +462,13 @@ def show_money(r, fees):
                           for i, (n, k, a) in enumerate(rows)))
         st.metric("매매기준율보다 더 드는 비용", won(r["cost"].total),
                   help="매매기준율은 은행 수수료가 붙지 않은 기준 환율입니다.")
-        if plan.buffer and fees[plan.buffer_method]["type"] == "credit":
+        ratio = [fees[m] for m in plan.buffer
+                 if fees[m].get("refund", {}).get("kind") == "unknown_unless_used"]
+        if ratio and len(plan.buffer) > 1:
+            f = ratio[0]
+            st.caption(f"예비비를 나눠 담았어요. {f['name']}은(는) 충전한 돈의 {f['refund']['min_used_ratio']:.0%} 이상을 "
+                       f"써야 남은 돈을 수수료 없이 돌려받아요({f['checked_at']} 확인). 그보다 적게 쓰면 조건이 달라져요.")
+        if any(fees[m]["type"] == "credit" for m in plan.buffer):
             st.caption("예비비를 쓰지 않았다고 보고 계산했습니다. 신용카드로 쓰면 카드 수수료가 더 듭니다.")
         st.markdown(esc(r["explanation"]))
         st.caption(r["explanation_label"])
@@ -502,7 +521,7 @@ def main():
             left, right = st.columns([1, 2], gap=None)
             with left, st.container(key="side_out"):
                 if r["status"] == "완료":
-                    show_summary(r)
+                    show_summary(r, fees)
                 else:
                     st.button("← 다시 입력하기", on_click=back_to_input, type="tertiary")
             with right, st.container(key="main_out"):

@@ -18,12 +18,12 @@ def outlay(plan, trip, fees, rates, shock):
     for mid, amt in plan.pay.items():
         if fees[mid]["type"] == "credit":
             total += shock * amt * rate.base * agent2_cost.credit_factor(rates, fees[mid])
-    if plan.buffer > 0:
-        kind = fees[plan.buffer_method]["type"]
+    for b, amount in plan.buffer.items():
+        kind = fees[b]["type"]
         if kind == "cash":
-            total -= shock * plan.buffer * rate.cash_sell
+            total -= shock * amount * rate.cash_sell
         elif kind == "prepaid":
-            total -= shock * plan.buffer * agent2_cost.refund_rate(plan.buffer_method, plan, trip, fees, rate)
+            total -= shock * amount * agent2_cost.refund_rate(b, plan, trip, fees, rate)
     return total
 
 

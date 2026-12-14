@@ -30,19 +30,19 @@ CASES = [
     ("USD 800 토스 인출: (100 x 1% + 3) x 1338.50",
      "USD", Plan(atm={"toss": 800}), {"atm_operator_fee": 0}, 5354.00),
     ("JPY 10000 트래블로그 예비비: 83887 - 83065 x 0.99",
-     "JPY", Plan(buffer_method="travlog", buffer=10000), {}, 1652.65),
+     "JPY", Plan(buffer={"travlog": 10000}), {}, 1652.65),
     ("EUR 100 SOL트래블 예비비: (1463.65 - 1449.02) x 0.5 x 100",
-     "EUR", Plan(buffer_method="soltravel", buffer=100), {}, 731.50),
+     "EUR", Plan(buffer={"soltravel": 100}), {}, 731.50),
     ("JPY 10000 현금 예비비: 1468 + (8.3887 - 8.2419) x 10000",
-     "JPY", Plan(buffer_method="cash", buffer=10000), {}, 2936.00),
+     "JPY", Plan(buffer={"cash": 10000}), {}, 2936.00),
     ("USD 트래블월렛 60 사용 + 40 남김(60%): 환급 수수료 없음",
-     "USD", Plan(pay={"travelwallet": 60}, buffer_method="travelwallet", buffer=40), {}, 0.00),
+     "USD", Plan(pay={"travelwallet": 60}, buffer={"travelwallet": 40}), {}, 0.00),
 ]
 
 
 def trip_for(cur, plan, extra):
     return Trip(currency=cur, days=5, methods=list(FEES), card_need=sum(plan.pay.values()),
-                cash_need=plan.exchange + sum(plan.atm.values()), buffer=plan.buffer, **extra)
+                cash_need=plan.exchange + sum(plan.atm.values()), buffer=sum(plan.buffer.values()), **extra)
 
 
 @pytest.mark.parametrize("name,cur,plan,extra,expected", CASES, ids=[c[0] for c in CASES])
@@ -58,5 +58,5 @@ def test_verifier_uses_another_path_but_agrees(name, cur, plan, extra, expected)
 
 
 def test_unknown_refund_fee_is_not_treated_as_zero():
-    plan = Plan(pay={"travelwallet": 59}, buffer_method="travelwallet", buffer=41)
+    plan = Plan(pay={"travelwallet": 59}, buffer={"travelwallet": 41})
     assert agent2_cost.run(plan, trip_for("USD", plan, {}), FEES, RATES).unknown == ["travelwallet"]

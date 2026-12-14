@@ -1,7 +1,9 @@
 """④ 배분 최적화: 조건을 지키면서 총비용이 가장 낮은 배분안을 찾는다.
 
-후보를 모두 계산해 비교한다(전수 탐색). 금액은 10% 간격에 한도 지점을 더해 나눈다.
+후보를 모두 계산해 비교한다(전수 탐색). 지출은 10% 간격에 한도 지점을 더해 나눈다.
+예비비는 후보마다 되바꿀 때 손해가 가장 적은 곳부터 채워 나눠 담는다.
 """
+import math
 from itertools import product
 
 from . import agent2_cost
@@ -18,8 +20,8 @@ def used_by_method(plan, trip):
         used[m] = used.get(m, 0) + a + (trip.atm_operator_fee if a else 0)
     if plan.exchange:
         used["cash"] = used.get("cash", 0) + plan.exchange
-    if plan.buffer:
-        used[plan.buffer_method] = used.get(plan.buffer_method, 0) + plan.buffer
+    for m, a in plan.buffer.items():
+        used[m] = used.get(m, 0) + a
     return used
 
 
@@ -43,13 +45,45 @@ def splits(total, channels, points):
     return list(go(total, channels))
 
 
-def candidates(trip, fees, rates):
+def fill_buffer(plan, trip, fees, rates, banned):
+    """예비비를 손해가 적은 곳부터 담는다. 다 담지 못하면 None.
+
+    사용 비율 조건이 있는 카드는, ⑤ 검증이 제외를 요청한 뒤에는 조건을 지키는 금액까지만 담는다.
+    """
+    if trip.buffer <= 0:
+        return {}
+    rate, used = rates[trip.currency], used_by_method(plan, trip)
+    options = []
+    for i, m in enumerate(trip.methods):
+        room = trip.caps.get(m, float("inf")) - used.get(m, 0)
+        kind, unit = fees[m]["type"], 0.0
+        if kind == "cash":
+            unit = agent2_cost.cash_buffer_unit(trip, rate)
+        elif kind == "prepaid":
+            refund = fees[m]["refund"]
+            if refund["kind"] != "unknown_unless_used":
+                unit = rate.base - agent2_cost.refund_rate(m, plan, trip, fees, rate)
+            elif ("buffer", m) in banned:
+                spent, need = agent2_cost.prepaid_use(plan, trip, m), refund["min_used_ratio"]
+                room = min(room, math.floor(spent * (1 - need) / need))
+        if room > EPS:
+            # 손해가 같으면 한 곳에 다 담을 수 있는 쪽, 이미 쓰는 쪽을 먼저 고른다.
+            options.append((round(unit, 6), -room, m not in used, i, m, room))
+    out, left = {}, trip.buffer
+    for *_, m, room in sorted(options):
+        if left <= EPS:
+            break
+        out[m] = min(left, room)
+        left -= out[m]
+    return out if left <= EPS else None
+
+
+def candidates(trip, fees, rates, banned=()):
     rate, usd = rates[trip.currency], rates["USD"]
     cards = [m for m in trip.methods if fees[m]["type"] in ("credit", "prepaid")]
     cash_ch = [("exchange", "cash")] if "cash" in trip.methods else []
     if trip.atm_operator_fee is not None:
         cash_ch += [("atm", m) for m in trip.methods if fees[m]["type"] == "prepaid"]
-    buffers = trip.methods if trip.buffer > 0 else [None]
 
     caps = list(trip.caps.values())
     limits = [fees[m]["atm"]["free_usd"] * usd.base / rate.base
@@ -57,13 +91,16 @@ def candidates(trip, fees, rates):
     # 카드로 낼 수 있는 지출은 환전한 현금으로도 낼 수 있다.
     pay_ch = cards + (["cash"] if "cash" in trip.methods else [])
 
-    for pay, csh, buf in product(splits(trip.card_need, pay_ch, caps),
-                                 splits(trip.cash_need, cash_ch, caps + limits), buffers):
+    for pay, csh in product(splits(trip.card_need, pay_ch, caps),
+                            splits(trip.cash_need, cash_ch, caps + limits)):
         pay = dict(pay)
         ex = pay.pop("cash", 0) + csh.get(("exchange", "cash"), 0)
         plan = Plan(pay=pay, exchange=ex,
-                    atm={m: a for (k, m), a in csh.items() if k == "atm"},
-                    buffer_method=buf, buffer=trip.buffer if buf else 0.0)
+                    atm={m: a for (k, m), a in csh.items() if k == "atm"})
+        buffer = fill_buffer(plan, trip, fees, rates, banned)
+        if buffer is None:
+            continue
+        plan.buffer = buffer
         if all(a <= trip.caps.get(m, float("inf")) + EPS for m, a in used_by_method(plan, trip).items()):
             yield plan
 
@@ -71,7 +108,7 @@ def candidates(trip, fees, rates):
 def run(trip, fees, rates, banned=()):
     """(배분안, 비용, 비교한 후보 수)"""
     best, count = None, 0
-    for plan in candidates(trip, fees, rates):
+    for plan in candidates(trip, fees, rates, banned):
         cost = agent2_cost.run(plan, trip, fees, rates)
         # ⑤가 제외하라고 한 수단이라도, 요율이 확인되는 배분안이면 남긴다.
         if any(("buffer", m) in banned for m in cost.unknown):
@@ -104,5 +141,5 @@ def baselines(trip, fees):
     out = {}
     for label, card in ((BASELINE, BASELINE_CARD), (TRAVEL, TRAVEL_CARD)):
         out[label] = Plan(pay={card: trip.card_need} if trip.card_need else {}, exchange=trip.cash_need,
-                          buffer_method=card if trip.buffer else None, buffer=trip.buffer)
+                          buffer={card: trip.buffer} if trip.buffer else {})
     return out

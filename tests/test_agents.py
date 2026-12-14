@@ -46,16 +46,25 @@ def test_every_persona_finishes_and_saving_adds_up(pid):
 
 
 def test_without_credit_card_can_cost_more_than_baseline():
-    # P2는 신용카드가 없어 예비비를 현금으로 들고 가야 하고, 남은 돈을 되바꿀 때 손해가 난다.
-    # 쓰지 않은 예비비에 비용이 없는 신용카드 사용자보다 비싸게 나오는 것이 맞다.
+    # P2는 신용카드가 없어 예비비 일부를 현금으로 들고 가야 하고, 남은 돈을 되바꿀 때 손해가 난다.
+    # 쓰지 않은 예비비에 비용이 없는 트래블카드 사용자보다 비싸게 나오는 것이 맞다.
     r = pipeline.run(data_loader.load_persona("P2"), today=TODAY)
-    assert r["saving"]["일반 신용카드 사용자"]["local"] < 0 and r["plan"].buffer_method == "cash"
+    assert r["saving"]["트래블카드 사용자"]["local"] < 0 and r["plan"].buffer["cash"] > 0
+
+
+def test_buffer_is_split_to_keep_the_60_percent_rule():
+    r = pipeline.run(data_loader.load_persona("P2"), today=TODAY)
+    plan, trip = r["plan"], r["trip"]
+    spent = agent2_cost.prepaid_use(plan, trip, "travelwallet")
+    assert set(plan.buffer) == {"travelwallet", "cash"}
+    assert sum(plan.buffer.values()) == pytest.approx(trip.buffer)
+    assert spent / (spent + plan.buffer["travelwallet"]) >= 0.60 and not r["cost"].unknown
 
 
 def test_verifier_sends_back_to_optimizer_when_fee_is_unknown():
     r = pipeline.run(data_loader.load_persona("P2"), today=TODAY)
     assert any("④ 배분 최적화로 되돌아감" in x for x in r["log"])
-    assert r["plan"].buffer_method == "cash"
+    assert not r["cost"].unknown
 
 
 def test_retry_keeps_plans_that_meet_the_60_percent_rule():
@@ -63,7 +72,7 @@ def test_retry_keeps_plans_that_meet_the_60_percent_rule():
     p["buffer_krw"] = 700000   # 현금을 전부 환전하면 60% 미만, 인출을 섞으면 60% 이상
     trip, _ = agent1_schedule.run(p, FEES, RATES)
     plan, cost, _ = agent4_optimizer.run(trip, FEES, RATES, {("buffer", "travelwallet")})
-    assert plan.buffer_method == "travelwallet" and not cost.unknown
+    assert list(plan.buffer) == ["travelwallet"] and not cost.unknown
 
 
 def test_verifier_sends_back_to_cost_when_numbers_differ(monkeypatch):
@@ -109,16 +118,16 @@ def test_prepaid_is_locked_and_credit_moves_with_fx():
 # ---- ⑤ 검증 에이전트 효과: 일부러 넣은 오류를 잡아내는가 ----
 
 def _plan_faults():
-    base = dict(pay={"travlog": 100}, exchange=50, atm={}, buffer_method="credit_kb_master", buffer=10)
+    base = dict(pay={"travlog": 100}, exchange=50, atm={}, buffer={"credit_kb_master": 10})
     return {
         "CALC_MISMATCH": (base, {"card_fee": 5000}),
         "SUM": (base | {"pay": {"travlog": 90}}, {}),
-        "BUFFER": (base | {"buffer": 0}, {}),
+        "BUFFER": (base | {"buffer": {}}, {}),
         "CASH_SHORT": (base | {"exchange": 10, "pay": {"travlog": 140}}, {}),
         "NEGATIVE": (base | {"pay": {"travlog": 110, "credit_kb_master": -10}}, {}),
         "NOT_OWNED": (base | {"pay": {"toss": 100}}, {}),
         "CAP": (base | {"pay": {"credit_kb_master": 100}}, {}),
-        "UNKNOWN_FEE": (base | {"pay": {"travlog": 100}, "buffer_method": "travelwallet"}, {}),
+        "UNKNOWN_FEE": (base | {"pay": {"travlog": 100}, "buffer": {"travelwallet": 10}}, {}),
         "ATM_LIMIT": (base | {"exchange": 0, "atm": {"travelwallet": 100000}}, {}),
     }
 

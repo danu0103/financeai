@@ -18,19 +18,20 @@ def todo(plan, trip, fees):
         if fees[m]["type"] == "credit":
             out.append(("출국 전", f"{fees[m]['name']} 해외 원화결제(DCC) 차단 신청"))
         if fees[m]["type"] == "prepaid":
-            load = prepaid_use(plan, trip, m) + (plan.buffer if plan.buffer_method == m else 0)
+            load = prepaid_use(plan, trip, m) + plan.buffer.get(m, 0)
             if load > 0:
                 out.append(("출국 전", f"{fees[m]['name']}에 {local(load, cur)} 충전"))
-    cash = plan.exchange + (plan.buffer if plan.buffer_method == "cash" else 0)
+    cash = plan.exchange + plan.buffer.get("cash", 0)
     if cash > 0:
         out.append(("출국 전", f"현금 {local(cash, cur)} 환전"))
     for m, a in plan.atm.items():
         if a > 0:
             out.append(("현지", f"{fees[m]['name']} 카드로 ATM에서 {local(a, cur)} 인출"))
     out.append(("현지", f"결제 화면에서 원화(KRW)가 아닌 현지 통화({cur}) 선택"))
-    if plan.buffer > 0 and fees[plan.buffer_method]["type"] != "credit":
-        where = "현금으로" if plan.buffer_method == "cash" else f"{fees[plan.buffer_method]['name']}에"
-        out.append(("귀국 후", f"{where} 남은 외화의 환급 조건 확인"))
+    for m in plan.buffer:
+        if fees[m]["type"] != "credit":
+            where = "현금으로" if m == "cash" else f"{fees[m]['name']}에"
+            out.append(("귀국 후", f"{where} 남은 외화의 환급 조건 확인"))
     return out
 
 
@@ -42,11 +43,11 @@ def explain(plan, cost, trip, fees):
     parts += [f"여행 중 {fees[m]['name']} 결제 {local(a, cur)}" for m, a in plan.pay.items()]
     parts += [f"여행 중 {fees[m]['name']} ATM 인출 {local(a, cur)}" for m, a in plan.atm.items()]
     text = ", ".join(parts) + f". 매매기준율보다 더 드는 비용은 {cost.total:,.0f}원입니다."
-    if plan.buffer:
-        name, amount = fees[plan.buffer_method]["name"], local(plan.buffer, cur)
+    for m, a in plan.buffer.items():
+        name, amount = fees[m]["name"], local(a, cur)
         text += {"credit": f" 예비비 {amount}: 미리 바꾸지 않고, 모자랄 때만 {name} 사용.",
                  "prepaid": f" 예비비 {amount}: 출국 전 {name}에 추가 충전.",
-                 "cash": f" 예비비 {amount}: 출국 전 현금으로 추가 환전."}[fees[plan.buffer_method]["type"]]
+                 "cash": f" 예비비 {amount}: 출국 전 현금으로 추가 환전."}[fees[m]["type"]]
     return text
 
 
