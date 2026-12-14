@@ -29,11 +29,13 @@ def than(label, amount):
     return f"{label}보다 {won(abs(amount))} {'덜' if amount > 0 else '더'} 냅니다"
 
 CURRENCIES = {"EUR": "유럽 (유로)", "JPY": "일본 (엔)", "USD": "미국 (달러)"}
-CASH = {"AI가 판단": None, "카드 가능": False, "현금만 가능": True}
+CASH_LABEL = {False: "카드 가능", True: "현금 필요"}
 COUNTRIES = ["일본", "미국", "이탈리아", "프랑스", "스페인", "독일", "그리스", "몬테네그로", "기타"]
-MAX_METHODS = 4  # 더 많으면 비교할 조합이 너무 많아진다
+MAX_METHODS = 4  # 더 많으면 비교할 조합이 너무 많아진다 (신용카드 + 현금 + 트래블카드 2개)
+CREDIT_NAME = "신용카드 (KB국민 마스터 기준)"  # 화면에서 쓰는 이름. 수수료는 KB국민 마스터로 계산한다
 PARTS = {"card_fee": "카드 결제", "exchange_spread": "현금 환전", "atm_fee": "ATM", "refund_loss": "남은 돈 되바꾸기"}
 COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"]
+DELETE_HELP = "행을 지우려면 그 행의 맨 왼쪽 칸을 눌러 체크한 뒤, 표 오른쪽 위의 휴지통 아이콘을 누르세요."
 
 
 def esc(text):
@@ -50,7 +52,9 @@ def won(x):
 @st.cache_data
 def load():
     ids = data_loader.persona_ids()
-    return data_loader.load_fees(), {p["id"]: p for p in map(data_loader.load_persona, ids)}, data_loader.load_stays()
+    # 신용카드는 '신용카드가 있어요'로 묻기 때문에, 결과에도 같은 이름으로 보여 준다.
+    fees = {m: f | {"name": CREDIT_NAME} if f["type"] == "credit" else f for m, f in data_loader.load_fees().items()}
+    return fees, {p["id"]: p for p in map(data_loader.load_persona, ids)}, data_loader.load_stays()
 
 
 def stay_input(p, key, cards):
@@ -73,7 +77,7 @@ def stay_input(p, key, cards):
                            "체크인": st.column_config.DateColumn(), "체크아웃": st.column_config.DateColumn(),
                            "객실 요금(원)": money, "세금·수수료(원)": money})
         st.caption(f"객실 1개 기준, {stay_discount.MAX_STAYS}곳까지. 객실 요금은 세금을 뺀 총액입니다. "
-                   "여기에 적은 숙소비는 위의 '현지에서 쓸 돈'에서 빼 주세요.")
+                   "여기에 적은 숙소비는 위의 '현지에서 쓸 돈'에서 빼 주세요. " + DELETE_HELP)
     stays = []
     for r in table.to_dict("records"):
         if all(pd.isna(v) for v in r.values()):
@@ -85,9 +89,28 @@ def stay_input(p, key, cards):
     return owned, stays
 
 
+def method_input(fees, p, key):
+    """상품 이름을 몰라도 고를 수 있게 종류별로 묻는다. (신용카드, 트래블카드, 현금)"""
+    kind = lambda t: [m for m, f in fees.items() if f["type"] == t]
+    credit, prepaid, cash = kind("credit")[0], kind("prepaid"), kind("cash")[0]
+    st.markdown("**가지고 있는 결제수단**")
+    a, b = st.columns(2)
+    has_credit = a.checkbox("신용카드가 있어요", credit in p["methods"], key=key("credit"),
+                            help="카드사와 상관없이 신용카드면 체크하세요. 수수료는 KB국민 마스터카드 기준으로 계산합니다.")
+    has_cash = b.checkbox("출국 전에 현금으로 바꿔 갈 수 있어요", cash in p["methods"], key=key("cash"),
+                          help="은행이나 환전 앱에서 미리 외화 현금으로 바꿔 가는 것입니다.")
+    travel = st.multiselect(
+        "해외여행용으로 돈을 충전해서 쓰는 카드(트래블카드)가 있다면 골라 주세요", prepaid,
+        [m for m in p["methods"] if m in prepaid], format_func=lambda m: fees[m]["name"],
+        max_selections=MAX_METHODS - 2, key=key("travel"), placeholder="없으면 비워 두세요",
+        help="미리 외화를 충전해 두고 쓰는 체크·선불카드입니다. 카드 앞면이나 돈을 충전할 때 쓰는 앱 이름을 보고 "
+             "고르세요. 평소 쓰는 일반 체크카드는 고르지 마세요.")
+    return ([credit] if has_credit else []) + travel + ([cash] if has_cash else [])
+
+
 def input_form(fees, personas, cards):
     pick = st.selectbox("예시로 시작하기", list(personas), format_func=lambda i: personas[i]["title"],
-                        on_change=lambda: st.session_state.pop("result", None),
+                        on_change=lambda: [st.session_state.pop(k, None) for k in ("result", "cash_fix", "cash_changed")],
                         help="모두 가상 여행자입니다. 고른 뒤 내 여행에 맞게 바꾸세요.")
     p = personas[pick]
     key = lambda name: f"{pick}_{name}"  # 예시를 바꾸면 입력칸도 새로 채운다
@@ -98,17 +121,16 @@ def input_form(fees, personas, cards):
         days = b.number_input("며칠 동안 가나요?", 1, 30, p["days"], key=key("days"))
         buffer = c.number_input("예비비 (원)", 0, None, p["buffer_krw"], 10000, key=key("buffer"),
                                 help="모자랄 때를 대비해 남겨 두는 돈입니다.")
-        methods = st.multiselect("가지고 있는 결제수단", list(fees), p["methods"], format_func=lambda m: fees[m]["name"],
-                                 max_selections=MAX_METHODS, key=key("methods"), placeholder="결제수단 고르기")
+        methods = method_input(fees, p, key)
         st.markdown("**현지에서 쓸 돈** (항공권 제외)")
-        names = {v: k for k, v in CASH.items()}
-        rows = pd.DataFrame([{"항목": e["name"], "금액(원)": e["amount_krw"], "결제 방법": names[e.get("cash_only")]}
-                             for e in p["expenses"]])
+        # 결제 방법(현금이 꼭 필요한지)은 묻지 않는다. AI가 판단하고 결과 화면에서 고친다.
+        rows = pd.DataFrame([{"항목": e["name"], "금액(원)": e["amount_krw"]} for e in p["expenses"]])
         table = st.data_editor(
             rows, num_rows="dynamic", hide_index=True, width="stretch", key=key("table"),
             column_config={"항목": st.column_config.TextColumn(max_chars=30),
-                           "금액(원)": st.column_config.NumberColumn(min_value=0, step=10000, format="localized"),
-                           "결제 방법": st.column_config.SelectboxColumn(options=list(CASH), default="AI가 판단")})
+                           "금액(원)": st.column_config.NumberColumn(min_value=0, step=10000, format="localized")})
+        st.caption("카드로 낼지 현금이 필요할지는 AI가 판단합니다. 결과 화면에서 고칠 수 있습니다. "
+                   + DELETE_HELP + " 금액을 비워 둔 행은 계산에서 빠집니다.")
         stay_cards, stays = stay_input(p, key, cards)
         with st.expander("더 정확하게 계산하기 (선택)"):
             fee0 = p["atm_operator_fee_local"]
@@ -124,11 +146,12 @@ def input_form(fees, personas, cards):
             return None
 
     expenses = []
+    fixed = st.session_state.get("cash_fix", {})  # 결과 화면에서 사용자가 정한 값. 없으면 None(AI 판단)
     for r in table.to_dict("records"):
         if pd.isna(r["금액(원)"]):
             continue
         name = r["항목"].strip() if isinstance(r["항목"], str) and r["항목"].strip() else "기타"
-        expenses.append({"name": name, "amount_krw": float(r["금액(원)"]), "cash_only": CASH.get(r["결제 방법"])})
+        expenses.append({"name": name, "amount_krw": float(r["금액(원)"]), "cash_only": fixed.get(name)})
     return {"currency": currency, "days": days, "methods": methods, "expenses": expenses, "buffer_krw": buffer,
             "stay_cards": stay_cards, "stays": stays, "atm_operator_fee_local": atm, "cash_discount": disc / 100,
             "caps_krw": {m: v for m, v in caps.items() if v is not None and m in methods}}
@@ -205,6 +228,42 @@ def show_stays(stay):
                "할인 조건은 사람 검토 전이니 예약 전에 공식 안내문을 확인하세요.")
 
 
+def cash_review(r, fees):
+    """AI가 정한 항목별 결제 방법을 보여 주고, 사용자가 고치면 다시 계산한다."""
+    user, run_no = st.session_state.user, st.session_state.run_no
+    fixed = st.session_state.get("cash_fix", {})
+    changed = st.session_state.get("cash_changed", set())
+    auto = "AI 판단" if r["how"] == "LLM" else "규칙으로 판단"
+    st.subheader("항목별 결제 방법")
+    st.caption("현금이 꼭 필요한 항목을 AI가 골랐습니다. 다르면 '결제 방법'을 바꾼 뒤 다시 계산하세요. "
+               "잘 모르겠으면 그대로 두어도 됩니다.")
+    rows = [{"항목": e["name"], "금액(원)": e["amount_krw"], "결제 방법": CASH_LABEL[i["cash_only"]],
+             "누가 정했나": "직접 고침" if e["name"] in changed else "확인함" if e["name"] in fixed else auto}
+            for e, i in zip(user["expenses"], r["trip"].items)]
+    with st.form(f"cash_{run_no}", enter_to_submit=False):
+        table = st.data_editor(
+            pd.DataFrame(rows), hide_index=True, width="stretch", key=f"cash_table_{run_no}",
+            disabled=["항목", "금액(원)", "누가 정했나"],
+            column_config={"금액(원)": st.column_config.NumberColumn(format="localized"),
+                           "결제 방법": st.column_config.SelectboxColumn(options=list(CASH_LABEL.values()),
+                                                                     required=True)})
+        if not st.form_submit_button("고친 내용으로 다시 계산"):
+            return
+    new = [x["결제 방법"] == CASH_LABEL[True] for x in table.to_dict("records")]
+    before = [i["cash_only"] for i in r["trip"].items]
+    expenses = [e | {"cash_only": n} for e, n in zip(user["expenses"], new)]
+    st.session_state.cash_changed = changed | {e["name"] for e, n, b in zip(expenses, new, before) if n != b}
+    st.session_state.cash_fix = fixed | {e["name"]: e["cash_only"] for e in expenses}
+    user = user | {"expenses": expenses}
+    try:
+        result = pipeline.run(user, fees=fees)
+    except InputError as e:
+        st.error(esc(str(e)))
+        return
+    st.session_state.update(user=user, result=result, run_no=run_no + 1)
+    st.rerun()
+
+
 def show_result(r, fees):
     for i in r["issues"]:
         (st.error if i.level == "error" else st.warning)(esc(i.message))
@@ -218,6 +277,7 @@ def show_result(r, fees):
     st.metric(f"{BASELINE}보다 {'덜' if s['total'] >= 0 else '더'} 내는 돈", won(abs(s["total"])),
               help=f"현지 지출 {won(s['local'])} + 숙소 할인 {won(s['stay'])}. {BASELINE_NOTE}")
     st.markdown(f"{than(TRAVEL, t['total'])} (현지 지출 {won(t['local'])} + 숙소 할인 {won(t['stay'])}).")
+    cash_review(r, fees)
     st.subheader("현지에서 쓸 돈은 이렇게 나누세요")
     st.metric("매매기준율보다 더 드는 비용", won(r["cost"].total),
               help="매매기준율은 은행 수수료가 붙지 않은 기준 환율입니다.")
@@ -272,6 +332,7 @@ def main():
         try:
             with st.spinner("여섯 에이전트가 계산하고 검증하는 중입니다."):
                 st.session_state.result = pipeline.run(user, fees=fees)
+                st.session_state.user = user
         except InputError as e:
             st.error(esc(str(e)))
     if "result" in st.session_state:

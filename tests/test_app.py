@@ -38,23 +38,43 @@ def test_same_as_pipeline(app, pid):
     second = f"{abs(t['total']):,.0f}원" if abs(t["total"]) >= 1 else "내는 돈이 같습니다"
     assert any(m.value.startswith("트래블카드 사용자") and second in m.value for m in app.markdown)
     assert app.metric[1].value == f"{r['cost'].total:,.0f}원"
-    assert len(app.checkbox) == len(r["todo"])
+    assert len(todos(app)) == len(r["todo"])
+
+
+def todos(app):
+    return [c for c in app.checkbox if c.key and c.key.startswith("todo_")]
+
+
+def widget(app, kind, key):
+    return next(w for w in getattr(app, kind) if w.key == key)
 
 
 def test_input_error_is_shown_without_result(app):
     calculate(app)
-    app.multiselect[0].set_value(["credit_kb_master"])
+    widget(app, "checkbox", "P1_cash").uncheck()
+    widget(app, "multiselect", "P1_travel").set_value([])
     calculate(app)
     assert not app.exception
     assert app.error and "현금을 구할 수단" in app.error[0].value
     assert not app.metric
 
 
+def test_methods_are_asked_by_kind(app):
+    """신용카드·현금은 체크, 트래블카드는 목록에서 고른다. 예시(P1)의 결제수단이 그대로 들어간다."""
+    assert widget(app, "checkbox", "P1_credit").value and widget(app, "checkbox", "P1_cash").value
+    assert widget(app, "multiselect", "P1_travel").value == ["travlog"]
+    calculate(app)
+    assert app.session_state["user"]["methods"] == data_loader.load_persona("P1")["methods"]
+    widget(app, "checkbox", "P1_credit").uncheck()
+    calculate(app)
+    assert app.session_state["user"]["methods"] == ["travlog", "cash"]
+
+
 def test_result_stays_when_todo_is_checked(app):
     calculate(app)
     before = app.metric[0].value
-    app.checkbox[0].check().run()
-    assert not app.exception and app.metric[0].value == before and app.checkbox[0].value
+    todos(app)[0].check().run()
+    assert not app.exception and app.metric[0].value == before and todos(app)[0].value
 
 
 def test_cap_is_used(app):
@@ -87,3 +107,32 @@ def test_stay_discount_is_shown(app):
 def test_stay_is_hidden_without_stays(app):
     calculate(app)
     assert app.session_state["result"]["stay"] is None and len(app.metric) == 2
+
+
+def test_payment_method_is_not_asked(app):
+    """입력 표는 결제 방법을 묻지 않고, AI(테스트에서는 규칙)가 정한 값을 결과에서 보여 준다."""
+    calculate(app)
+    assert all(e["cash_only"] is None for e in app.session_state["user"]["expenses"])
+    r = app.session_state["result"]
+    assert r["how"] == "규칙"
+    assert [i["cash_only"] for i in r["trip"].items] == [False, False, True, False]  # P1: '교통 (현금 충전)'만
+    assert any(b.label == "고친 내용으로 다시 계산" for b in app.button)
+
+
+def test_fixed_payment_method_is_remembered(app):
+    """결과 화면에서 고친 값(cash_fix)은 다시 계산할 때도 쓰고, AI보다 우선한다."""
+    calculate(app)
+    before = app.session_state["result"]["trip"].cash_need
+    app.session_state["cash_fix"] = {"식비": True}
+    calculate(app)
+    r = app.session_state["result"]
+    assert not app.exception
+    assert [i["cash_only"] for i in r["trip"].items] == [False, True, True, False]
+    assert r["trip"].cash_need > before
+
+
+def test_example_change_forgets_fixes(app):
+    calculate(app)
+    app.session_state["cash_fix"] = {"식비": True}
+    app.selectbox[0].select("P2").run()
+    assert "cash_fix" not in app.session_state
