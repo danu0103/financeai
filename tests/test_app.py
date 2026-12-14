@@ -37,8 +37,12 @@ def test_same_as_pipeline(app, pid):
     # 둘째 줄: 트래블카드 사용자와 비교 (같으면 '같습니다')
     second = f"{abs(t['total']):,.0f}원" if abs(t["total"]) >= 1 else "내는 돈이 같습니다"
     assert any(m.value.startswith("트래블카드 사용자") and second in m.value for m in app.markdown)
-    assert app.metric[1].value == f"{r['cost'].total:,.0f}원"
+    assert metric(app, "매매기준율") == f"{r['cost'].total:,.0f}원"
     assert len(todos(app)) == len(r["todo"])
+
+
+def metric(app, start):
+    return next(m.value for m in app.metric if m.label.startswith(start))
 
 
 def todos(app):
@@ -100,7 +104,7 @@ def test_stay_discount_is_shown(app):
     assert not app.exception
     r = pipeline.run(data_loader.load_persona("P4"))
     if r["stay"]["gain"]:  # 행사 예약 기간이 끝나면 이득이 0원이다
-        assert app.metric[2].value == f"{r['stay']['gain']:,.0f}원"
+        assert metric(app, "할인 없이") == f"{r['stay']['gain']:,.0f}원"
     assert app.session_state["result"]["stay"]["gain"] == r["stay"]["gain"]
 
 
@@ -136,3 +140,25 @@ def test_example_change_forgets_fixes(app):
     app.session_state["cash_fix"] = {"식비": True}
     app.selectbox[0].select("P2").run()
     assert "cash_fix" not in app.session_state
+
+
+def test_ai_guess_is_shown_until_fixed(app, monkeypatch):
+    """AI가 규칙과 다르게 본 항목은 금액 아래에 알리고, 사용자가 정하면 사라진다."""
+    monkeypatch.setattr(llm, "ask", lambda prompt, *a, **k: "[true, true, true, false]" if "true/false" in prompt else None)
+    guessed = lambda: [h.proto.body for h in app.get("html") if 'class="guess"' in h.proto.body]
+    calculate(app)
+    assert not app.exception and len(guessed()) == 1
+    assert "식비" in guessed()[0] and "현금이 필요하다고" in guessed()[0]
+    app.session_state["cash_fix"] = {"숙박": False, "식비": False}
+    calculate(app)
+    assert not app.exception and not guessed()
+
+
+def test_back_to_input_keeps_what_was_typed(app):
+    """결과 화면에서 '다시 입력하기'를 누르면 입력 화면으로 가고, 고른 값은 그대로다."""
+    calculate(app)
+    widget(app, "checkbox", "P1_credit").uncheck()
+    calculate(app)
+    next(b for b in app.button if b.label == "← 다시 입력하기").click().run()
+    assert not app.exception and not app.metric
+    assert not widget(app, "checkbox", "P1_credit").value
